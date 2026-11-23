@@ -31,5 +31,6 @@ class AppServiceProvider extends ServiceProvider
         Route::middleware(['web', 'auth', EnforceAccountPolicy::class])->group(base_path('routes/company.php'));
         Route::middleware(['web', 'auth', EnforceAccountPolicy::class])->group(base_path('routes/salary_adjustments.php'));
         Route::middleware(['web', 'auth', EnforceAccountPolicy::class])->group(base_path('routes/cost_centers.php'));
+        Route::middleware(['web', 'auth', EnforceAccountPolicy::class])->group(base_path('routes/expense_claims.php'));
     }
 }

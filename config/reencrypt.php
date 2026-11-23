@@ -26,5 +26,6 @@ return [
         'pay_input_rows'              => ['columns' => ['data']],
         'salary_adjustment_rows'      => ['columns' => ['data']],
         'salary_adjustment_lines'     => ['columns' => ['old_amount', 'new_amount']],
+        'expense_claim_payments' => ['columns' => ['total', 'lines']],
     ],
 ];

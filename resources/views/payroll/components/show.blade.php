@@ -39,7 +39,7 @@ $yes = fn ($b) => $b ? 'Yes' : 'No';
             </div>
             <div>
                 <dt class="text-slate-500">Paid</dt>
-                <dd class="mt-0.5 font-medium text-slate-900">{{ $cur->payment_timing === 'separate' ? 'Separately' : 'With salary' }}, {{ str_replace('_', ' ', $cur->pay_cycle_rule) }}</dd>
+                <dd class="mt-0.5 font-medium text-slate-900">{{ ['separate' => 'Separately', 'expense_claim' => 'As expense claim'][$cur->payment_timing] ?? 'With salary' }}, {{ str_replace('_', ' ', $cur->pay_cycle_rule) }}</dd>
             </div>
             <div class="sm:col-span-2 lg:col-span-4">
                 <dt class="text-slate-500">{{ $cur->displayFormula() ? 'Formula' : 'Amount' }}</dt>

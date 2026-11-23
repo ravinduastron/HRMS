@@ -85,6 +85,9 @@
                             @if ($v->payment_timing === 'separate')
                                 <x-badge color="amber">Separate</x-badge>
                             @endif
+                            @if ($v->payment_timing === 'expense_claim')
+                                <x-badge color="brand">Expense claim</x-badge>
+                            @endif
                         </div>
                     @endif
                 </td>

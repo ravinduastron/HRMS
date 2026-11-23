@@ -48,6 +48,7 @@ class EmployeeMapper
             'resigned_date'           => $this->date($e['resignedDate'] ?? null),
             'resignation_effect_date' => $this->date($e['resignationEffectDate'] ?? null),
             'last_working_date'       => $this->date($e['lastWorkingDate'] ?? null),
+            'resignation_type'        => $this->str($e['resignationType'] ?? null, 100),
             'emp_type'    => $this->str($e['employmentType'] ?? null, 50),
             'ct_name'     => $this->str($e['jobCategoryName'] ?? null, 100),
             'dsg_name'    => $this->str($e['designationName'] ?? null, 150),
@@ -75,6 +76,28 @@ class EmployeeMapper
             'mihcm_active'  => filter_var($e['active'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'mihcm_deleted' => filter_var($e['deleted'] ?? false, FILTER_VALIDATE_BOOLEAN),
         ];
+    }
+
+    /**
+     * A record of the MiHCM REMOVED list: only the leaving fields, and the employee is marked removed.
+     * A field MiHCM sends empty (or as the 1901 placeholder) is left out, so it never blanks a value we already hold.
+     */
+    public function mapRemoved(array $e): array
+    {
+        $out = ['employee_no' => $this->str($e['employeeNumber'] ?? null, 30)];
+
+        foreach (['resigned_date' => 'resignedDate', 'resignation_effect_date' => 'resignationEffectDate', 'last_working_date' => 'lastWorkingDate'] as $column => $key) {
+            $d = $this->date($e[$key] ?? null);
+            if ($d !== null) {
+                $out[$column] = $d;
+            }
+        }
+        $type = $this->str($e['resignationType'] ?? null, 100);
+        if ($type !== null) {
+            $out['resignation_type'] = $type;
+        }
+
+        return $out + ['mihcm_active' => false, 'mihcm_deleted' => true];
     }
 
     private function str(mixed $v, int $max): ?string

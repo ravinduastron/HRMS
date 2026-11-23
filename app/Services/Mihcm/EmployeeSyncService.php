@@ -9,6 +9,7 @@ use App\Models\Scheme;
 use App\Models\User;
 use App\Services\ProvidentFundService;
 use App\Support\Audit;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -32,14 +33,18 @@ class EmployeeSyncService
         ]);
     }
 
-    /** Fetch everything first (no DB writes), then apply in ONE transaction: a failed sync changes nothing. */
+    /**
+     * Fetch everything first (the active list AND the removed list; no DB writes), then apply in ONE transaction:
+     * a failed fetch of either list changes nothing.
+     */
     public function execute(EmployeeSyncRun $run): void
     {
         $run->update(['status' => 'running', 'started_at' => now()]);
 
         try {
             [$records] = $this->client->allEmployees();
-            $stats = DB::transaction(fn () => $this->apply($run, $records));
+            [$removed] = $this->client->allDeletedEmployees();
+            $stats = DB::transaction(fn () => $this->apply($run, $records, $removed));
 
             // The change log may live in another database, so it cannot be part of the transaction above.
             // It is written only after the employee changes have committed (never a log for a rolled-back change).
@@ -68,7 +73,8 @@ class EmployeeSyncService
                 'status' => 'completed', 'finished_at' => now(), 'notes' => $stats['notes'] ?: null,
                 'is_baseline' => $stats['baseline'],
             ]);
-            Audit::log('employee.sync_completed', null, "MiHCM sync #{$run->id} completed", context: $stats['counts'] + ['run_id' => $run->id, 'trigger' => $run->trigger]);
+            Audit::log('employee.sync_completed', null, "MiHCM sync #{$run->id} completed",
+                context: $stats['counts'] + ['run_id' => $run->id, 'trigger' => $run->trigger, 'removed_records' => count($removed), 'removed_not_in_system' => $stats['removed_not_in_system']]);
         } catch (Throwable $e) {
             $run->update(['status' => 'failed', 'finished_at' => now(), 'error_message' => Str::limit($e->getMessage(), 2000)]);
             Audit::log('employee.sync_failed', null, "MiHCM sync #{$run->id} failed: ".Str::limit($e->getMessage(), 300), context: ['run_id' => $run->id]);
@@ -76,7 +82,7 @@ class EmployeeSyncService
         }
     }
 
-    private function apply(EmployeeSyncRun $run, array $records): array
+    private function apply(EmployeeSyncRun $run, array $records, array $removed = []): array
     {
         $c = array_fill_keys(['fetched', 'created', 'updated', 'unchanged', 'deactivated', 'reactivated', 'skipped'], 0);
         $key = fn (?string $no) => mb_strtolower(trim((string) $no));
@@ -168,13 +174,56 @@ class EmployeeSyncService
             $record($employee, $type, $diff);
         }
 
+        // The MiHCM REMOVED list: updates the leaving fields of employees we already hold and marks them removed.
+        // An employee in the active list wins (re-hired); one we do not hold is skipped (counted in the audit entry, not logged per run).
+        $removedKeys = [];
+        $notInSystem = 0;
+        foreach ($removed as $api) {
+            $attrs = is_array($api) ? $this->mapper->mapRemoved($api) : null;
+            if (! $attrs) {
+                continue;
+            }
+            if (! $attrs['employee_no']) {
+                $c['fetched']++;
+                $c['skipped']++;
+                $record(null, 'skipped', ['reason' => ['old' => null, 'new' => 'Removed list: missing employeeNumber']], []);
+                continue;
+            }
+            $k = $key($attrs['employee_no']);
+            $removedKeys[$k] = true;
+            if (isset($seen[$k])) {
+                continue; // present in the active list: the active record wins
+            }
+            $employee = $existing->get($k);
+            if (! $employee) {
+                $notInSystem++;
+                continue;
+            }
+
+            $c['fetched']++;
+            $touched[] = $employee->id;
+            $employee->forceFill(Arr::except($attrs, ['employee_no']));
+            if (! $employee->isDirty()) {
+                $c['unchanged']++;
+                continue;
+            }
+
+            $diff = $this->diff($employee);
+            $wasGone = ! $employee->getOriginal('mihcm_active') || $employee->getOriginal('mihcm_deleted');
+            $type = $wasGone ? 'updated' : 'deactivated';
+            $employee->save();
+            $c[$type]++;
+            $record($employee, $type, $diff);
+        }
+
         if ($newSchemes) {
             $notes[] = 'New scheme(s) from MiHCM: '.implode(', ', array_unique($newSchemes)).'. No users are allocated to them yet, so only users with all-scheme access can see these employees.'
                 .' Their default provident fund is MSPS and they have no pay settings yet: set both under Administration > Schemes > Pay settings.';
         }
 
-        // Employees the API no longer returns (only trusted after a COMPLETE fetch, and capped by a safety threshold)
-        $absent = $existing->filter(fn ($e) => ! isset($seen[$key($e->employee_no)]) && $e->mihcm_active && ! $e->mihcm_deleted);
+        // Employees the API no longer returns (only trusted after a COMPLETE fetch, and capped by a safety threshold).
+        // Employees found in the removed list are known to be removed, so they are not "missing".
+        $absent = $existing->filter(fn ($e) => ! isset($seen[$key($e->employee_no)]) && ! isset($removedKeys[$key($e->employee_no)]) && $e->mihcm_active && ! $e->mihcm_deleted);
         $limit = config('mihcm.max_missing_percent');
         if ($absent->isNotEmpty() && $absent->count() > 5 && ($absent->count() / max($existing->count(), 1) * 100) > $limit) {
             $notes[] = "{$absent->count()} employees were missing from the API response (over the {$limit}% safety limit), so none were deactivated. Please check the MiHCM feed.";
@@ -196,7 +245,7 @@ class EmployeeSyncService
                 'unchanged_count' => $c['unchanged'], 'deactivated_count' => $c['deactivated'],
                 'reactivated_count' => $c['reactivated'], 'skipped_count' => $c['skipped'],
             ],
-            'notes' => implode("\n", $notes), 'baseline' => $baseline, 'log' => $log,
+            'notes' => implode("\n", $notes), 'baseline' => $baseline, 'log' => $log, 'removed_not_in_system' => $notInSystem,
         ];
     }
 

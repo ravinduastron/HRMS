@@ -36,7 +36,7 @@
         'Job category' => $employee->ct_name, 'Designation' => $employee->dsg_name, 'Grade' => $employee->grade_name, 'Scheme' => $employee->scheme_name,
         'Department' => $employee->department, 'Section' => $employee->mihcm_section, 'Team' => $employee->team,
         'MiHCM cost center' => $employee->mihcm_costcenter, 'Date joined' => $d($employee->date_joined), 'Contract expiry' => $d($employee->contract_expiry_date),
-        'Resigned' => $d($employee->resigned_date), 'Last working day' => $d($employee->last_working_date),
+        'Resigned' => $d($employee->resigned_date), 'Last working day' => $d($employee->last_working_date), 'Resignation type' => $employee->resignation_type,
         'Reports to' => trim(($employee->reporting_person_name ?? '').' '.($employee->reporting_person_employee_no ? '('.$employee->reporting_person_employee_no.')' : '')),
     ];
 @endphp

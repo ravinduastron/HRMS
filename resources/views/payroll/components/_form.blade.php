@@ -190,7 +190,7 @@ $groupMap = ($groups ?? collect())->map(fn ($g) => ['id' => $g->id, 'name' => $g
                 <div class="space-y-1.5">
                     <label for="payment_timing" class="{{ $label }}">Paid</label>
                     <select id="payment_timing" name="payment_timing" class="{{ $field }}">
-                        @foreach (['regular' => 'With salary', 'separate' => 'Separately'] as $k => $t)<option value="{{ $k }}" @selected(old('payment_timing', $v['payment_timing'])===$k)>{{ $t }}</option>@endforeach
+                        @foreach (['regular' => 'With salary', 'expense_claim' => 'As expense claim', 'separate' => 'Separately'] as $k => $t)<option value="{{ $k }}" @selected(old('payment_timing', $v['payment_timing'])===$k)>{{ $t }}</option>@endforeach
                     </select>
                 </div>
                 <div class="space-y-1.5">

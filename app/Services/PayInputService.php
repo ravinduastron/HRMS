@@ -177,6 +177,7 @@ class PayInputService
             PayPeriodService::assertOpen($period);
 
             $component = PayComponent::findOrFail($input->pay_component_id);
+            $this->assertNotPaidAsExpense($period, $input->employee_id, $component);
             $this->history($period->id, $input->employee_id, $input->pay_component_id, 'removed', Decimal::round((string) $input->amount, 2), null, $input->source, null, $by);
             $input->delete();
 
@@ -306,6 +307,7 @@ class PayInputService
         if (! $periodChecked) {
             PayPeriodService::assertOpen($period);
         }
+        $this->assertNotPaidAsExpense($period, $employee->id, $component);
         if ((int) $employee->scheme_id !== (int) $period->scheme_id) {
             throw ValidationException::withMessages(['amounts' => "{$employee->employee_no} is not in the scheme of this pay period."]);
         }
@@ -342,4 +344,14 @@ class PayInputService
 
         return $h;
     }
+
+    private function assertNotPaidAsExpense(PayPeriod $period, int $employeeId, PayComponent $component): void
+       {
+           if ($component->loadMissing('versions')->current($period->period_end)?->payment_timing !== 'expense_claim') {
+               return;
+           }
+           if (\App\Models\ExpenseClaimPayment::withoutGlobalScopes()->where('pay_period_id', $period->id)->where('employee_id', $employeeId)->exists()) {
+               throw ValidationException::withMessages(['amounts' => 'This employee\'s expense claim for this period is already marked as paid, so '.$component->code.' cannot be changed.']);
+           }
+       }
 }

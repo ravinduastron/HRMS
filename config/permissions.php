@@ -121,4 +121,8 @@ return [
         'cost-centers.manage' => 'Add, rename, activate and deactivate cost centers (also needs all-scheme access)',
         'cost-centers.assign' => 'Assign cost centers to employees (of your schemes)',
     ],
+    'Expense claims' => [
+        'expense-claims.view' => 'View expense claims of a pay period (of your schemes)',
+        'expense-claims.pay'  => 'Mark expense claims as paid',
+    ],
 ];

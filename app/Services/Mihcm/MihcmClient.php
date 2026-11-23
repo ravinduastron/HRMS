@@ -85,6 +85,46 @@ class MihcmClient
         throw new MihcmException('Stopped after '.config('mihcm.max_batches').' batches (MIHCM max_batches). Check the API or raise the limit.');
     }
 
+    /**
+     * One page of REMOVED employees (same body as the active list). The last page with data says isLastRecord = true (nextBatch is 0);
+     * asking for the page after it returns "employees": null, which is read as an empty page.
+     *
+     * @return array{0: array, 1: bool} [records, isLastRecord]
+     */
+    public function deletedBatch(int $number): array
+    {
+        $res = $this->getWithRefresh("/profile/employees/deleted/batch/{$number}");
+
+        if (! $res->successful()) {
+            throw new MihcmException("MiHCM removed-employees batch {$number} failed (HTTP {$res->status()}).");
+        }
+
+        $employees = $res->json('employees');
+
+        return [is_array($employees) ? $employees : [], filter_var($res->json('isLastRecord'), FILTER_VALIDATE_BOOLEAN)];
+    }
+
+    /** Every removed employee. Stops at isLastRecord or an empty page. Any problem THROWS. @return array{0: array, 1: int} [records, number of batches] */
+    public function allDeletedEmployees(): array
+    {
+        $all = [];
+        $batches = 0;
+
+        for ($n = 0; $n < config('mihcm.max_batches'); $n++) {
+            [$records, $last] = $this->deletedBatch($n);
+            if (! $records) {
+                return [$all, $batches];
+            }
+            $batches++;
+            array_push($all, ...$records);
+            if ($last) {
+                return [$all, $batches];
+            }
+        }
+
+        throw new MihcmException('Stopped after '.config('mihcm.max_batches').' removed-employee batches (MIHCM max_batches). Check the API or raise the limit.');
+    }
+
     /* ------------------------------ attendance ------------------------------ */
 
     /**
