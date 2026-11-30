@@ -125,4 +125,11 @@ return [
         'expense-claims.view' => 'View expense claims of a pay period (of your schemes)',
         'expense-claims.pay'  => 'Mark expense claims as paid',
     ],
+    'Pay runs' => [
+        'pay-runs.view'   => 'View pay runs (of your schemes)',
+        'pay-runs.create' => 'Create pay runs, add and remove employees, change the paying account',
+        'pay-runs.manual' => 'Enter days, hours, manual variables and manual lines in a pay run',
+        'pay-runs.cancel' => 'Cancel a pay run that is not approved',
+        'pay-runs.hold'   => 'Hold and release an employee\'s payment (any time, also after lock)',
+    ],
 ];

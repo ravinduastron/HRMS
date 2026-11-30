@@ -27,5 +27,7 @@ return [
         'salary_adjustment_rows'      => ['columns' => ['data']],
         'salary_adjustment_lines'     => ['columns' => ['old_amount', 'new_amount']],
         'expense_claim_payments' => ['columns' => ['total', 'lines']],
+        'pay_run_employees'    => ['columns' => ['results', 'net_pay']],
+        'pay_run_manual_lines' => ['columns' => ['amount']],
     ],
 ];
