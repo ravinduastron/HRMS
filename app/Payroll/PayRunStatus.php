@@ -15,6 +15,12 @@ final class PayRunStatus
         return in_array($status, self::EDITABLE, true);
     }
 
+    /** Calculating (and recalculating) is possible until approval. Manual entries are kept. */
+    public static function canCalculate(string $status): bool
+    {
+        return self::canEdit($status);
+    }
+
     public static function canCancel(string $status): bool
     {
         return self::canEdit($status);

@@ -15,6 +15,7 @@ use App\Payroll\PayRunDays;
 use App\Payroll\PayRunStatus;
 use App\Services\CompanyBankAccountService;
 use App\Services\PayInputService;
+use App\Services\PayRunCalculationService;
 use App\Services\PayRunService;
 use Closure;
 use Illuminate\Http\RedirectResponse;
@@ -25,7 +26,7 @@ use Illuminate\View\View;
 /** Pay runs of the schemes the user may see (an out-of-scope run is a 404). Package 1: set-up, manual entries and holds. */
 class PayRunController extends Controller
 {
-    public function __construct(private PayRunService $service, private PayInputService $inputs) {}
+    public function __construct(private PayRunService $service, private PayInputService $inputs, private PayRunCalculationService $calculation) {}
 
     public function index(Request $request): View
     {
@@ -89,15 +90,17 @@ class PayRunController extends Controller
         $run->load(['scheme', 'period', 'account.bank']);
         $q = trim((string) $request->query('q'));
         $held = $request->boolean('held');
+        $errorsOnly = $request->boolean('errors');
 
         $rows = $run->employees()->with('employee')->withCount(['manualVars', 'manualLines'])
             ->when($held, fn ($w) => $w->where('on_hold', true))
+            ->when($errorsOnly, fn ($w) => $w->whereNotNull('errors'))
             ->when($q !== '', fn ($w) => $w->whereHas('employee', fn ($e) => $e->where('employee_no', 'like', "%{$q}%")->orWhere('full_name', 'like', "%{$q}%")->orWhere('display_name', 'like', "%{$q}%")))
             ->orderBy(Employee::withoutGlobalScopes()->select('employee_no')->whereColumn('employees.id', 'pay_run_employees.employee_id'))
             ->paginate(50)->withQueryString();
 
         return view('payroll.runs.show', [
-            'run' => $run, 'rows' => $rows, 'q' => $q, 'held' => $held,
+            'run' => $run, 'rows' => $rows, 'q' => $q, 'held' => $held, 'errorsOnly' => $errorsOnly,
             'flags' => $this->service->basisFlags($run->period, $rows->pluck('employee_id')->all()),
             'counts' => [
                 'employees' => $run->employees()->count(), 'held' => $run->employees()->where('on_hold', true)->count(),
@@ -105,6 +108,20 @@ class PayRunController extends Controller
             ],
             'accounts' => PayRunStatus::canChangeAccount($run->status) ? app(CompanyBankAccountService::class)->payable() : collect(),
         ]);
+    }
+
+    /** Calculates (or recalculates) the whole run. Manual entries are kept. */
+    public function calculate(Request $request, PayRun $run): RedirectResponse
+    {
+        @set_time_limit(300);
+        try {
+            $sum = $this->calculation->calculate($run, $request->user());
+        } catch (ValidationException $e) {
+            return redirect()->route('pay-runs.show', $run)->with('error', $this->message($e));
+        }
+        $msg = "{$run->label()} calculated: {$sum['ok']} employee(s) without problems".($sum['with_errors'] ? ", {$sum['with_errors']} with errors to fix before approval" : '').'.';
+
+        return redirect()->route('pay-runs.show', $run)->with($sum['with_errors'] ? 'warning' : 'status', $msg);
     }
 
     public function cancel(Request $request, PayRun $run): RedirectResponse

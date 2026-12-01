@@ -8,6 +8,9 @@
     $cancelled = $run->status === 'cancelled';
     $input = 'mt-3 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600';
     $period = $run->period;
+    $sum = $run->calc_summary;
+    $canAmounts = auth()->user()->can('pay-runs.amounts');
+    $m = fn ($v) => \App\Payroll\Statutory\Format::money((string) $v);
 @endphp
 <x-page-header :title="'Pay run '.$run->label()" :description="$run->scheme->name.' · '.$period->label().' ('.$period->period_start->format('d M').' – '.$period->period_end->format('d M Y').')'">
     <x-slot:actions>
@@ -16,6 +19,12 @@
         @if ($editable)
             @can('pay-runs.manual')<x-button :href="route('pay-runs.entry', $run)" variant="secondary">Days &amp; hours</x-button>@endcan
             @can('pay-runs.create')<x-button :href="route('pay-runs.add', $run)" variant="secondary">Add employees</x-button>@endcan
+            @can('pay-runs.calculate')
+                <x-confirm-action :action="route('pay-runs.calculate', $run)" :title="$run->calculated_at ? 'Recalculate this pay run?' : 'Calculate this pay run?'" confirm="Calculate" variant="primary">
+                    <x-slot:trigger><x-button>{{ $run->calculated_at ? 'Recalculate' : 'Calculate' }}</x-button></x-slot:trigger>
+                    Every employee is calculated from the salary in force at the end of the period, pay inputs, loan and hire purchase installments, and the days, hours, variables and manual lines entered here. Those entries are kept. Nothing is paid or recorded yet.
+                </x-confirm-action>
+            @endcan
             @can('pay-runs.cancel')
                 <x-confirm-action :action="route('pay-runs.cancel', $run)" title="Cancel this pay run?" confirm="Cancel pay run">
                     <x-slot:trigger><x-button variant="secondary"><span class="text-red-600">Cancel run</span></x-button></x-slot:trigger>
@@ -30,8 +39,10 @@
 <div class="space-y-6">
     @if ($cancelled)
         <x-alert type="warning" title="Cancelled">{{ $run->cancelled_at?->format('d M Y H:i') }} by {{ $run->cancelled_by_name }}: {{ $run->cancelled_reason }}</x-alert>
+    @elseif ($run->status === 'draft' && ! $run->calculated_at)
+        <x-alert type="info">Not calculated yet. Enter days to pay for daily-wage staff and hours for hourly staff (Days &amp; hours), and any manual variables or lines on each employee, then press Calculate.</x-alert>
     @elseif ($run->status === 'draft')
-        <x-alert type="info">This run is a draft. Enter days to pay for daily-wage staff and hours for hourly staff (Days &amp; hours), and any manual variables or lines on each employee. The calculation is built in the next package.</x-alert>
+        <x-alert type="warning">This run was changed after it was calculated, so the results below are out of date. Press Recalculate.</x-alert>
     @endif
 
     <div class="grid gap-4 sm:grid-cols-3">
@@ -39,6 +50,39 @@
         <x-stat-card label="Payment on hold" :value="number_format($counts['held'])" :trend="$counts['held'] ? 'down' : 'up'" :delta="$counts['held'] ? 'Calculated, not to be paid' : null" />
         <x-stat-card label="Manual lines" :value="number_format($counts['lines'])" />
     </div>
+
+    @if ($sum)
+        @if ($sum['period_open'])
+            <x-alert type="info">The pay period is still open, so pay inputs can still change. The period must be closed before the run can be locked.</x-alert>
+        @endif
+        @if ($sum['with_errors'] > 0)
+            <x-alert type="error" :title="$sum['with_errors'].' employee(s) have errors'">A run with errors cannot be approved. Fix the causes below and recalculate.</x-alert>
+        @endif
+        @if ($canAmounts)
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <x-stat-card label="Gross pay" :value="$m($sum['totals']['gross'])" :delta="'Employees without errors: '.$sum['ok']" />
+                <x-stat-card label="Net pay" :value="$m($sum['totals']['net'])" />
+                <x-stat-card label="To be paid now" :value="$m($sum['totals']['to_pay_now'])" :delta="$sum['totals']['held_net'] !== '0.00' ? $m($sum['totals']['held_net']).' on hold' : null" trend="down" />
+                <x-stat-card label="Employer cost (EPF / MSPS + ETF)" :value="$m(\App\Payroll\Decimal::add($sum['totals']['employer_fund'], $sum['totals']['employer_etf']))" />
+            </div>
+        @endif
+        @if (! empty($sum['issues']))
+            <x-card title="What needs attention" :padding="false">
+                <ul class="divide-y divide-slate-100 text-sm">
+                    @foreach ($sum['issues'] as $i)
+                        <li class="flex items-start justify-between gap-4 px-5 py-3">
+                            <div>
+                                <p class="{{ $i['kind'] === 'error' ? 'font-medium text-red-700' : 'text-amber-800' }}">{{ $i['message'] }}</p>
+                                <p class="mt-0.5 text-xs text-slate-500">e.g. {{ implode(', ', $i['sample']) }}@if ($i['count'] > count($i['sample'])) …@endif</p>
+                            </div>
+                            <x-badge :color="$i['kind'] === 'error' ? 'red' : 'amber'">{{ $i['count'] }}</x-badge>
+                        </li>
+                    @endforeach
+                </ul>
+            </x-card>
+        @endif
+        <p class="text-xs text-slate-500">Calculated {{ $run->calculated_at?->format('d M Y H:i') }} by {{ $run->calculated_by_name }}@if ($sum['tax_table']) · APIT {{ $sum['tax_table'] }}@endif @if ($sum['rates_from']) · EPF / MSPS / ETF rates from {{ \Illuminate\Support\Carbon::parse($sum['rates_from'])->format('d M Y') }}@endif. Totals cover employees without errors.</p>
+    @endif
 
     <x-card title="Details">
         <dl class="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -71,12 +115,13 @@
         <form method="GET" class="flex flex-wrap items-center gap-3 border-b border-slate-200 p-4">
             <input type="search" name="q" value="{{ $q }}" placeholder="Name or employee no" class="block w-64 rounded-md border border-slate-300 py-2 px-3 text-sm focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600">
             <label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="held" value="1" @checked($held) class="size-4 accent-brand-700"> On hold only</label>
+            <label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="errors" value="1" @checked($errorsOnly) class="size-4 accent-brand-700"> With errors only</label>
             <x-button type="submit" variant="secondary">Filter</x-button>
         </form>
         <x-table>
             <x-slot:head>
                 <tr><th class="px-5 py-3 font-medium">Employee</th><th class="px-5 py-3 font-medium">Pay basis</th><th class="px-5 py-3 text-right font-medium">Days to pay</th>
-                    <th class="px-5 py-3 text-right font-medium">Hours to pay</th><th class="px-5 py-3 font-medium">Manual entries</th><th class="px-5 py-3 font-medium">Payment</th><th class="px-5 py-3 text-right font-medium">Actions</th></tr>
+                    <th class="px-5 py-3 text-right font-medium">Hours to pay</th><th class="px-5 py-3 font-medium">Manual entries</th><th class="px-5 py-3 text-right font-medium">Net pay</th><th class="px-5 py-3 font-medium">Payment</th><th class="px-5 py-3 text-right font-medium">Actions</th></tr>
             </x-slot:head>
             @forelse ($rows as $r)
                 @php $e = $r->employee; $f = $flags[$r->employee_id] ?? ['salary' => false, 'daily' => false, 'hourly' => false]; @endphp
@@ -102,6 +147,13 @@
                         @else<span class="text-slate-400">—</span>@endif
                     </td>
                     <td class="px-5 py-3 text-xs text-slate-600">{{ $r->manual_vars_count }} {{ \Illuminate\Support\Str::plural('variable', $r->manual_vars_count) }}, {{ $r->manual_lines_count }} {{ \Illuminate\Support\Str::plural('line', $r->manual_lines_count) }}</td>
+                    <td class="px-5 py-3 text-right">
+                        @if (! $run->calculated_at)<span class="text-slate-400">—</span>
+                        @elseif ($r->errors)<x-badge color="red">{{ count($r->errors) }} {{ \Illuminate\Support\Str::plural('error', count($r->errors)) }}</x-badge>
+                        @elseif ($canAmounts && $r->net_pay !== null)<span class="font-mono font-medium text-slate-900">{{ $m($r->net_pay) }}</span>
+                        @else<span class="text-slate-400">—</span>@endif
+                        @if ($r->warnings)<span class="block text-xs text-amber-700">{{ count($r->warnings) }} {{ \Illuminate\Support\Str::plural('warning', count($r->warnings)) }}</span>@endif
+                    </td>
                     <td class="px-5 py-3"><x-badge :color="$r->on_hold ? 'amber' : 'green'">{{ $r->on_hold ? 'On hold' : 'To be paid' }}</x-badge></td>
                     <td class="px-5 py-3">
                         <div class="flex justify-end gap-1">
@@ -135,7 +187,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="7" class="px-5 py-10 text-center text-slate-500">No employee matches.</td></tr>
+                <tr><td colspan="8" class="px-5 py-10 text-center text-slate-500">No employee matches.</td></tr>
             @endforelse
         </x-table>
         @if ($rows->hasPages())<div class="border-t border-slate-200 px-5 py-3">{{ $rows->links() }}</div>@endif

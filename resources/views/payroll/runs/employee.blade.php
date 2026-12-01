@@ -9,6 +9,8 @@
     $canHold = auth()->user()->can('pay-runs.hold') && $run->status !== 'cancelled';
     $input = 'mt-1.5 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600';
     $labels = \App\Payroll\SystemVariables::all();
+    $canAmounts = auth()->user()->can('pay-runs.amounts');
+    $res = $re->results;
     $plain = fn ($v) => $v === null ? '' : (str_contains((string) $v, '.') ? rtrim(rtrim((string) $v, '0'), '.') : (string) $v);
 @endphp
 <x-page-header :title="$e->display_name ?? $e->full_name" :description="$e->employee_no.' · '.$run->label().' · '.$run->period->label()">
@@ -42,6 +44,41 @@
     @unless ($flags['salary'])
         <x-alert type="warning">This employee has no salary in force at the end of the period. The run cannot calculate them until a salary is assigned.</x-alert>
     @endunless
+
+    <x-card title="Calculation" :padding="false">
+        @if (! $run->calculated_at)
+            <p class="px-5 py-4 text-sm text-slate-500">This run has not been calculated yet.</p>
+        @else
+            @if ($run->status === 'draft')<div class="border-b border-slate-100 p-4"><x-alert type="warning">The run changed after the last calculation: recalculate to refresh these results.</x-alert></div>@endif
+            @foreach ($re->errors ?? [] as $msg)<div class="px-5 pt-4"><x-alert type="error">{{ $msg }}</x-alert></div>@endforeach
+            @foreach ($re->warnings ?? [] as $msg)<div class="px-5 pt-4"><x-alert type="warning">{{ $msg }}</x-alert></div>@endforeach
+            @if ($res && $canAmounts)
+                <x-table class="mt-4">
+                    <x-slot:head>
+                        <tr><th class="px-5 py-3 font-medium">Pay item</th><th class="px-5 py-3 font-medium">Source</th><th class="px-5 py-3 font-medium">Effect</th><th class="px-5 py-3 text-right font-medium">Amount</th></tr>
+                    </x-slot:head>
+                    @foreach ($res['lines'] as $l)
+                        <tr @class(['text-slate-400' => ! $l['applies']])>
+                            <td class="px-5 py-2.5"><span class="font-mono text-xs font-medium">{{ $l['code'] }}</span><span class="block text-xs text-slate-500">{{ $l['name'] }}@if (! empty($l['reason'])) · {{ $l['reason'] }}@endif</span></td>
+                            <td class="px-5 py-2.5 text-xs">{{ $l['kind'] === 'manual' ? 'Manual line' : ($l['basis'] !== 'monthly' ? ucfirst($l['basis']).' rate' : 'Calculated') }}@if (! $l['applies'])<span class="block">Not in this cycle</span>@endif</td>
+                            <td class="px-5 py-2.5 text-xs">{{ ['earning' => 'Earning', 'deduction' => 'Deduction', 'employer_contribution' => 'Employer cost', 'info' => 'Information'][$l['type']] ?? $l['type'] }}</td>
+                            <td class="px-5 py-2.5 text-right font-mono">{{ $m($l['amount']) }}</td>
+                        </tr>
+                    @endforeach
+                    @php $st = $res['statutory']; @endphp
+                    <tr class="bg-slate-50"><td colspan="3" class="px-5 py-2.5 font-medium text-slate-900">Gross pay</td><td class="px-5 py-2.5 text-right font-mono font-medium">{{ $m($res['gross']) }}</td></tr>
+                    <tr><td colspan="3" class="px-5 py-2.5 text-slate-600">Deductions (pay items and manual lines)</td><td class="px-5 py-2.5 text-right font-mono">{{ $m($res['deductions']) }}</td></tr>
+                    <tr><td colspan="3" class="px-5 py-2.5 text-slate-600">{{ strtoupper($st['fund'] ?? 'EPF') }} employee{{ $st['employee_rate'] ? ' ('.$st['employee_rate'].'%'.($st['rate_source'] === 'employee' ? ', own rate' : '').')' : '' }} on {{ $m($res['bases']['fund']) }}</td><td class="px-5 py-2.5 text-right font-mono">{{ $m($st['employee_fund']) }}</td></tr>
+                    <tr><td colspan="3" class="px-5 py-2.5 text-slate-600">APIT on {{ $m($res['bases']['tax_regular']) }}</td><td class="px-5 py-2.5 text-right font-mono">{{ $m($st['apit']) }}</td></tr>
+                    @if ($res['bases']['dividend'] !== '0.00')<tr><td colspan="3" class="px-5 py-2.5 text-slate-600">Dividend tax on {{ $m($res['bases']['dividend']) }}</td><td class="px-5 py-2.5 text-right font-mono">{{ $m($st['dividend_tax']) }}</td></tr>@endif
+                    <tr class="bg-slate-50"><td colspan="3" class="px-5 py-2.5 font-semibold text-slate-900">Net pay{{ $re->on_hold ? ' (payment on hold)' : '' }}</td><td class="px-5 py-2.5 text-right font-mono font-semibold">{{ $m($res['net']) }}</td></tr>
+                    <tr><td colspan="3" class="px-5 py-2.5 text-xs text-slate-500">Employer: {{ strtoupper($st['fund'] ?? 'EPF') }} {{ $m($res['employer']['fund']) }}, ETF {{ $m($res['employer']['etf']) }}@if ($res['employer']['components'] !== '0.00'), other {{ $m($res['employer']['components']) }}@endif · Cost center: {{ $res['cost_center']['path'] ?? '—' }} · Bank: {{ $res['bank'] ? $res['bank']['bank'].' / '.$res['bank']['branch'].' ending '.$res['bank']['last4'] : 'none' }}</td><td></td></tr>
+                </x-table>
+            @elseif ($res)
+                <p class="px-5 py-4 text-sm text-slate-500">You do not have permission to see calculated amounts.</p>
+            @endif
+        @endif
+    </x-card>
 
     <x-card title="Days and hours to pay">
         <form method="POST" action="{{ route('pay-runs.employee.basis', [$run, $re]) }}" class="grid items-start gap-5 sm:grid-cols-3">

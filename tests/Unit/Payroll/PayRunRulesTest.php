@@ -71,6 +71,8 @@ class PayRunRulesTest extends TestCase
             $this->assertFalse(PayRunStatus::canEdit($s));
             $this->assertFalse(PayRunStatus::canCancel($s));
         }
+        $this->assertTrue(PayRunStatus::canCalculate('reviewed'));
+        $this->assertFalse(PayRunStatus::canCalculate('approved'));
         $this->assertTrue(PayRunStatus::canChangeAccount('approved'));
         $this->assertFalse(PayRunStatus::canChangeAccount('locked'));
         $this->assertTrue(PayRunStatus::canHold('locked'));

@@ -131,5 +131,7 @@ return [
         'pay-runs.manual' => 'Enter days, hours, manual variables and manual lines in a pay run',
         'pay-runs.cancel' => 'Cancel a pay run that is not approved',
         'pay-runs.hold'   => 'Hold and release an employee\'s payment (any time, also after lock)',
+        'pay-runs.calculate' => 'Calculate and recalculate a pay run',
+        'pay-runs.amounts'   => 'See calculated amounts (net pay, totals, pay lines) in a pay run',
     ],
 ];

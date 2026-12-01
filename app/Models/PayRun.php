@@ -16,11 +16,14 @@ class PayRun extends Model
 
     protected $guarded = [];
 
+    /** The summary holds totals, so it never goes into the audit log. */
+    protected array $auditHidden = ['calc_summary'];
+
     protected function casts(): array
     {
         return [
             'calculated_at' => 'datetime', 'reviewed_at' => 'datetime', 'approved_at' => 'datetime',
-            'locked_at' => 'datetime', 'cancelled_at' => 'datetime',
+            'locked_at' => 'datetime', 'cancelled_at' => 'datetime', 'calc_summary' => 'array',
         ];
     }
 

@@ -13,6 +13,7 @@ Route::prefix('payroll/runs')->group(function () {
     Route::post('/', [PayRunController::class, 'store'])->middleware('can:pay-runs.create')->name('pay-runs.store');
 
     Route::get('{run}', [PayRunController::class, 'show'])->middleware('can:pay-runs.view')->whereNumber('run')->name('pay-runs.show');
+    Route::post('{run}/calculate', [PayRunController::class, 'calculate'])->middleware('can:pay-runs.calculate')->whereNumber('run')->name('pay-runs.calculate');
     Route::post('{run}/cancel', [PayRunController::class, 'cancel'])->middleware('can:pay-runs.cancel')->whereNumber('run')->name('pay-runs.cancel');
     Route::patch('{run}/account', [PayRunController::class, 'account'])->middleware('can:pay-runs.create')->whereNumber('run')->name('pay-runs.account');
 
