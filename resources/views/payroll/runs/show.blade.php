@@ -16,6 +16,9 @@
     <x-slot:actions>
         <x-badge :color="$color[$run->status] ?? 'slate'">{{ \App\Payroll\PayRunStatus::ALL[$run->status] ?? $run->status }}</x-badge>
         <x-button :href="route('pay-runs.index')" variant="secondary">All pay runs</x-button>
+        @if ($run->calculated_at)
+            @can('pay-runs.amounts')<x-button :href="route('pay-runs.register', $run)" variant="secondary">Register</x-button><x-button :href="route('pay-runs.variance', $run)" variant="secondary">Variance</x-button>@endcan
+        @endif
         @if ($editable)
             @can('pay-runs.manual')<x-button :href="route('pay-runs.entry', $run)" variant="secondary">Days &amp; hours</x-button>@endcan
             @can('pay-runs.create')<x-button :href="route('pay-runs.add', $run)" variant="secondary">Add employees</x-button>@endcan
@@ -51,6 +54,10 @@
         <x-stat-card label="Manual lines" :value="number_format($counts['lines'])" />
     </div>
 
+    @if ($notInRun && $notInRun['count'] > 0)
+        <x-alert type="warning">{{ $notInRun['count'] }} payroll employee(s) of this scheme are not in any run of this pay period (for example {{ implode(', ', $notInRun['sample']) }}). @if ($editable)@can('pay-runs.create')<a href="{{ route('pay-runs.add', $run) }}" class="font-medium underline">Add them to this run</a>, or make another run for them.@endcan @endif</x-alert>
+    @endif
+
     @if ($sum)
         @if ($sum['period_open'])
             <x-alert type="info">The pay period is still open, so pay inputs can still change. The period must be closed before the run can be locked.</x-alert>
@@ -65,6 +72,9 @@
                 <x-stat-card label="To be paid now" :value="$m($sum['totals']['to_pay_now'])" :delta="$sum['totals']['held_net'] !== '0.00' ? $m($sum['totals']['held_net']).' on hold' : null" trend="down" />
                 <x-stat-card label="Employer cost (EPF / MSPS + ETF)" :value="$m(\App\Payroll\Decimal::add($sum['totals']['employer_fund'], $sum['totals']['employer_etf']))" />
             </div>
+        @endif
+        @if (! empty($sum['variance']) && $canAmounts)
+            <p class="text-sm text-slate-600">Against the previous run: {{ $sum['variance']['compared'] }} compared, <strong class="font-medium {{ $sum['variance']['flagged'] ? 'text-amber-700' : 'text-slate-900' }}">{{ $sum['variance']['flagged'] }} flagged</strong>, {{ $sum['variance']['new'] }} new. @can('pay-runs.amounts')<a href="{{ route('pay-runs.variance', $run) }}" class="font-medium text-brand-700 hover:underline">See the variance</a>@endcan</p>
         @endif
         @if (! empty($sum['issues']))
             <x-card title="What needs attention" :padding="false">

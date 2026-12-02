@@ -21,6 +21,7 @@ use App\Payroll\Decimal;
 use App\Payroll\PayRunCalculator;
 use App\Payroll\PayRunDays;
 use App\Payroll\PayRunStatus;
+use App\Payroll\PayRunVariance;
 use App\Payroll\Statutory\TaxYear;
 use App\Support\Audit;
 use Carbon\Carbon;
@@ -94,12 +95,16 @@ class PayRunCalculationService
 
             $costCenters = $this->costCenters->snapshots($ids, $end);
             $banks = BankAccount::withoutGlobalScope(BankAccountScope::class)->payable()->whereIn('employee_id', $ids)->with(['bank', 'branch'])->get()->keyBy('employee_id');
+            $previous = $this->previous($ids, $period, $run->id);
             $cash = (SchemePaySetting::find($period->scheme_pay_setting_id)?->disbursement ?? 'bank') === 'cash';
 
             // ---- every employee ----
             $groupIssues = ['error' => [], 'warning' => []];
             $tot = array_fill_keys(['gross', 'deductions', 'statutory_employee', 'net', 'employer_fund', 'employer_etf', 'employer_components', 'held_net'], '0');
             $ok = $withErrors = $withWarnings = 0;
+            $var = ['compared' => 0, 'flagged' => 0, 'new' => 0, 'previous_net' => '0', 'this_net' => '0'];
+            $thr = (string) config('payruns.variance_percent', 20);
+            $min = (string) config('payruns.variance_min_amount', '1000');
             $now = now();
 
             foreach ($rows as $row) {
@@ -191,6 +196,26 @@ class PayRunCalculationService
                 }
                 $net = $errors ? null : $r['net'];
 
+                // variance against the same employee's previous run (never with amounts in the warning text)
+                if ($results !== null && $net !== null) {
+                    if ($prev = $previous[$eid] ?? null) {
+                        $v = PayRunVariance::compare($prev['net'], $net, $thr, $min);
+                        $results['variance'] = [
+                            'run_id' => $prev['run_id'], 'run' => $prev['run'], 'status' => $prev['status'], 'period' => $prev['period'],
+                            'gross' => $prev['gross'], 'net' => $prev['net'], 'delta' => $v['delta'], 'pct' => $v['pct'], 'flagged' => $v['flagged'],
+                        ];
+                        $var['compared']++;
+                        $var['previous_net'] = Decimal::add($var['previous_net'], $prev['net']);
+                        $var['this_net'] = Decimal::add($var['this_net'], $net);
+                        if ($v['flagged']) {
+                            $var['flagged']++;
+                            $warnings[] = PayRunVariance::message($v['pct'], $prev['run'], $prev['period']);
+                        }
+                    } else {
+                        $var['new']++;
+                    }
+                }
+
                 $row->forceFill(['results' => $results, 'net_pay' => $net, 'errors' => $errors ?: null, 'warnings' => $warnings ?: null, 'updated_at' => $now])->save();
 
                 foreach ($errors as $m) {
@@ -232,6 +257,8 @@ class PayRunCalculationService
             $summary = [
                 'employees' => $rows->count(), 'ok' => $ok, 'with_errors' => $withErrors, 'with_warnings' => $withWarnings, 'totals' => $tot, 'issues' => $issues,
                 'period_open' => $period->status === 'open',
+                'variance' => ['compared' => $var['compared'], 'flagged' => $var['flagged'], 'new' => $var['new'], 'threshold' => $thr, 'min_amount' => $min,
+                    'previous_net' => Decimal::round($var['previous_net'], $dp, $mode), 'this_net' => Decimal::round($var['this_net'], $dp, $mode)],
                 'rates_from' => $rates?->effective_from->toDateString(), 'tax_table' => $table1?->label, 'dividend_table' => $dividend?->label,
             ];
             $run->forceFill([
@@ -243,6 +270,45 @@ class PayRunCalculationService
 
             return $summary;
         });
+    }
+
+    /**
+     * The same employees' latest earlier run (calculated, reviewed, approved or locked; not cancelled) whose period ended before this one started,
+     * within config payruns.variance_lookback_days. Net and gross are decrypted here.
+     *
+     * @return array<int, array{run_id: int, run: string, status: string, period: string, net: string, gross: string}>
+     */
+    private function previous(array $ids, PayPeriod $period, int $runId): array
+    {
+        $cut = $period->period_start->toDateString();
+        $floor = $period->period_start->copy()->subDays((int) config('payruns.variance_lookback_days', 120))->toDateString();
+        $out = [];
+
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            $cand = DB::table('pay_run_employees as e')
+                ->join('pay_runs as r', 'r.id', '=', 'e.pay_run_id')->join('pay_periods as p', 'p.id', '=', 'r.pay_period_id')
+                ->whereIn('e.employee_id', $chunk)->where('e.pay_run_id', '!=', $runId)->whereIn('r.status', ['calculated', 'reviewed', 'approved', 'locked'])
+                ->whereNotNull('e.net_pay')->where('p.period_end', '<', $cut)->where('p.period_end', '>=', $floor)
+                ->orderByDesc('p.period_end')->orderByDesc('r.id')
+                ->get(['e.id as row_id', 'e.employee_id', 'r.id as run_id', 'r.status', 'p.period_start', 'p.cycle_no'])->unique('employee_id');
+            if ($cand->isEmpty()) {
+                continue;
+            }
+            $rows = PayRunEmployee::withoutGlobalScopes()->whereIn('id', $cand->pluck('row_id'))->get()->keyBy('id');
+            foreach ($cand as $c) {
+                $row = $rows->get($c->row_id);
+                if (! $row || $row->net_pay === null) {
+                    continue;
+                }
+                $out[(int) $c->employee_id] = [
+                    'run_id' => (int) $c->run_id, 'run' => 'PR-'.str_pad((string) $c->run_id, 6, '0', STR_PAD_LEFT), 'status' => $c->status,
+                    'period' => Carbon::parse($c->period_start)->format('M Y').' · cycle '.$c->cycle_no,
+                    'net' => (string) $row->net_pay, 'gross' => (string) ($row->results['gross'] ?? '0'),
+                ];
+            }
+        }
+
+        return $out;
     }
 
     /** @return array<int, array> every pay component with the version in force at $end */

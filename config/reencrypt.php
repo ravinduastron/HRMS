@@ -29,5 +29,6 @@ return [
         'expense_claim_payments' => ['columns' => ['total', 'lines']],
         'pay_run_employees'    => ['columns' => ['results', 'net_pay']],
         'pay_run_manual_lines' => ['columns' => ['amount']],
+        'pay_runs' => ['columns' => ['calc_summary']],
     ],
 ];

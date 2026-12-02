@@ -13,6 +13,9 @@ Route::prefix('payroll/runs')->group(function () {
     Route::post('/', [PayRunController::class, 'store'])->middleware('can:pay-runs.create')->name('pay-runs.store');
 
     Route::get('{run}', [PayRunController::class, 'show'])->middleware('can:pay-runs.view')->whereNumber('run')->name('pay-runs.show');
+    Route::get('{run}/register', [PayRunController::class, 'register'])->middleware('can:pay-runs.amounts')->whereNumber('run')->name('pay-runs.register');
+    Route::get('{run}/register/export', [PayRunController::class, 'registerExport'])->middleware(['can:pay-runs.amounts', 'can:pay-runs.export'])->whereNumber('run')->name('pay-runs.register.export');
+    Route::get('{run}/variance', [PayRunController::class, 'variance'])->middleware('can:pay-runs.amounts')->whereNumber('run')->name('pay-runs.variance');
     Route::post('{run}/calculate', [PayRunController::class, 'calculate'])->middleware('can:pay-runs.calculate')->whereNumber('run')->name('pay-runs.calculate');
     Route::post('{run}/cancel', [PayRunController::class, 'cancel'])->middleware('can:pay-runs.cancel')->whereNumber('run')->name('pay-runs.cancel');
     Route::patch('{run}/account', [PayRunController::class, 'account'])->middleware('can:pay-runs.create')->whereNumber('run')->name('pay-runs.account');

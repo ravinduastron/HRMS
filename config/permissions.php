@@ -133,5 +133,6 @@ return [
         'pay-runs.hold'   => 'Hold and release an employee\'s payment (any time, also after lock)',
         'pay-runs.calculate' => 'Calculate and recalculate a pay run',
         'pay-runs.amounts'   => 'See calculated amounts (net pay, totals, pay lines) in a pay run',
+        'pay-runs.export' => 'Export the pay run register to CSV (also needs the permission to see amounts)',
     ],
 ];

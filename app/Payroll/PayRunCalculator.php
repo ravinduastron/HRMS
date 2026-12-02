@@ -115,7 +115,7 @@ final class PayRunCalculator
         foreach ($in['system_amounts'] as $cid => $amount) {
             $c = $comps[$cid] ?? null;
             if (Decimal::cmp((string) $amount, '0') > 0 && (! $c || ! isset($byCode[$c['code']]))) {
-                $err[] = 'An installment of '.Decimal::plain((string) $amount).' cannot be deducted because its pay item ('.($c['code'] ?? 'unknown').') is not usable in the run.';
+                $err[] = 'A loan or hire purchase installment cannot be deducted because its pay item ('.($c['code'] ?? 'unknown').') is not usable in the run.';
             }
         }
 
@@ -282,7 +282,7 @@ final class PayRunCalculator
         $ded = $round($ded);
         $net = $round(Decimal::sub(Decimal::sub(Decimal::sub(Decimal::sub($gross, $ded), $epfEmployee), $apit), $dividendTax));
         if (Decimal::cmp($net, '0') < 0) {
-            $err[] = 'Net pay is negative ('.$net.'). Check the deductions.';
+            $err[] = 'Net pay is negative. Check the deductions.';
         }
         $err = array_values(array_unique($err));
 

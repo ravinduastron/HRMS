@@ -16,6 +16,11 @@ use App\Payroll\PayRunStatus;
 use App\Services\CompanyBankAccountService;
 use App\Services\PayInputService;
 use App\Services\PayRunCalculationService;
+use App\Services\PayRunRegisterService;
+use App\Payroll\PayRunRegister;
+use App\Support\Audit;
+use App\Support\Csv;
+use Illuminate\Pagination\LengthAwarePaginator;
 use App\Services\PayRunService;
 use Closure;
 use Illuminate\Http\RedirectResponse;
@@ -26,7 +31,7 @@ use Illuminate\View\View;
 /** Pay runs of the schemes the user may see (an out-of-scope run is a 404). Package 1: set-up, manual entries and holds. */
 class PayRunController extends Controller
 {
-    public function __construct(private PayRunService $service, private PayInputService $inputs, private PayRunCalculationService $calculation) {}
+    public function __construct(private PayRunService $service, private PayInputService $inputs, private PayRunCalculationService $calculation, private PayRunRegisterService $register) {}
 
     public function index(Request $request): View
     {
@@ -99,7 +104,10 @@ class PayRunController extends Controller
             ->orderBy(Employee::withoutGlobalScopes()->select('employee_no')->whereColumn('employees.id', 'pay_run_employees.employee_id'))
             ->paginate(50)->withQueryString();
 
+        $pick = $run->status === 'cancelled' ? null : $this->service->pickable($run->period);
+
         return view('payroll.runs.show', [
+            'notInRun' => $pick ? ['count' => $pick['available']->count(), 'sample' => $pick['available']->take(8)->pluck('employee_no')->all()] : null,
             'run' => $run, 'rows' => $rows, 'q' => $q, 'held' => $held, 'errorsOnly' => $errorsOnly,
             'flags' => $this->service->basisFlags($run->period, $rows->pluck('employee_id')->all()),
             'counts' => [
@@ -292,6 +300,46 @@ class PayRunController extends Controller
         $d = $request->validate(['reason' => ['required', 'string', 'max:500']]);
 
         return $this->back($request, $run, $runEmployee, fn () => $this->service->setHold($run, $runEmployee, false, $d['reason'], $request->user()), 'Payment released.');
+    }
+
+    /* ------------------------------ results ------------------------------ */
+
+    /** The register in four views. Needs the permission to see amounts. */
+    public function register(Request $request, PayRun $run): View
+    {
+        $by = array_key_exists((string) $request->query('by'), PayRunRegister::VIEWS) ? $request->query('by') : 'summary';
+        $data = $this->register->items($run);
+        $table = PayRunRegister::build($by, $data['items'], config('costcenters.levels'));
+
+        $page = max(1, (int) $request->query('page', 1));
+        $rows = new LengthAwarePaginator(array_slice($table['rows'], ($page - 1) * 100, 100), count($table['rows']), 100, $page, ['path' => $request->url(), 'query' => $request->query()]);
+
+        return view('payroll.runs.register', ['run' => $run->load(['scheme', 'period']), 'by' => $by, 'table' => $table, 'rows' => $rows, 'excluded' => $data['excluded']]);
+    }
+
+    public function registerExport(Request $request, PayRun $run)
+    {
+        $by = array_key_exists((string) $request->query('by'), PayRunRegister::VIEWS) ? $request->query('by') : 'summary';
+        $table = PayRunRegister::build($by, $this->register->items($run)['items'], config('costcenters.levels'));
+        Audit::log('pay_run.register_exported', $run, "{$run->label()} register exported ({$by})", context: ['view' => $by, 'rows' => count($table['rows'])]);
+
+        $rows = array_map(fn ($r) => $r['cells'], $table['rows']);
+        if ($table['foot']) {
+            $rows[] = $table['foot'];
+        }
+
+        return Csv::download('pay-run-'.$run->label().'-'.$by.'.csv', $table['head'], $rows);
+    }
+
+    public function variance(Request $request, PayRun $run): View
+    {
+        $filter = in_array($request->query('show'), ['flagged', 'new'], true) ? $request->query('show') : 'all';
+        $data = $this->register->variance($run, $filter, (string) $request->query('q'));
+
+        $page = max(1, (int) $request->query('page', 1));
+        $entries = new LengthAwarePaginator(array_slice($data['entries'], ($page - 1) * 50, 50), count($data['entries']), 50, $page, ['path' => $request->url(), 'query' => $request->query()]);
+
+        return view('payroll.runs.variance', ['run' => $run->load(['scheme', 'period']), 'entries' => $entries, 'filter' => $filter, 'q' => (string) $request->query('q'), 'excluded' => $data['excluded'], 'sum' => $run->calc_summary]);
     }
 
     /* ------------------------------ internals ------------------------------ */
