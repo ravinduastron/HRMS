@@ -18,13 +18,7 @@ class PayComponentSampleSeeder extends Seeder
             'effective_from' => now()->startOfYear()->toDateString(), 'change_note' => 'Sample data'];
 
         $samples = [
-            ['BASIC', 'Basic salary', 'earning', 10, 'Basic', ['calc_method' => 'fixed', 'proration' => 'calendar_days', 'epf_applicable' => true, 'msps_applicable' => true, 'etf_applicable' => true, 'tax_applicable' => true, 'ot_base' => true]],
-            ['TRANSPORT', 'Transport allowance', 'earning', 20, 'Allowances', ['calc_method' => 'fixed', 'default_amount' => 5000, 'tax_applicable' => true]],
-            ['OT_NORMAL', 'Overtime (normal)', 'earning', 30, 'Overtime', ['calc_method' => 'formula', 'formula' => 'BASIC / 240 * 1.5 * OT_HOURS', 'tax_applicable' => true]],
-            ['OT_DOUBLE', 'Overtime (double)', 'earning', 31, 'Overtime', ['calc_method' => 'formula', 'formula' => 'BASIC / 240 * 2 * OT_DOUBLE_HOURS', 'tax_applicable' => true]],
-            ['INCENTIVE', 'Incentive', 'earning', 40, 'Other earnings', ['calc_method' => 'input', 'payment_timing' => 'separate', 'tax_applicable' => true]],
-            ['NO_PAY', 'No-pay leave', 'deduction', 50, 'Other deductions', ['calc_method' => 'formula', 'formula' => 'IF(LWP_DAYS > 0, BASIC / DAYS_IN_MONTH * LWP_DAYS, 0)']],
-            ['LOAN', 'Loan deduction', 'deduction', 60, 'Other deductions', ['calc_method' => 'system']],
+            ['BASIC', 'Basic Salary', 'earning', 10, 'Basic', ['calc_method' => 'fixed', 'proration' => 'calendar_days', 'epf_applicable' => true, 'msps_applicable' => true, 'etf_applicable' => true, 'tax_applicable' => true, 'ot_base' => true]],
         ];
 
         foreach ($samples as [$code, $name, $type, $order, $group, $v]) {

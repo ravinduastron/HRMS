@@ -23,9 +23,22 @@ return new class extends Migration
 
         $now = now();
         $starter = [
-            ['Basic', 'earning', 10, false], ['Allowances', 'earning', 20, false], ['Overtime', 'earning', 30, true],
-            ['Other earnings', 'earning', 40, false], ['Statutory deductions', 'deduction', 50, false],
-            ['Other deductions', 'deduction', 60, false], ['Employer contributions', 'employer_contribution', 70, false],
+            
+            ['Basic', 'earning', 1, true],
+            ['LESS Pay Cuts', 'earning', 2, true],
+            ['LESS No Pay', 'earning', 3, true],
+            ['Overtime', 'earning', 4, true],
+            ['Incentives', 'earning', 5, true],
+            ['Other Earnings', 'earning', 6, true],
+            ['Att/Night Allowance', 'earning', 7, true],
+            ['Vehicle Allowance', 'earning', 8, true],
+            ['Tel/Tra Allowance', 'earning', 9, true],
+
+            ['Sports Club', 'deduction', 30, true],
+            ['Funeral Fund', 'deduction', 31, true],
+            ['Mid Month Advances', 'deduction', 32, true],
+            ['Staff Sales', 'deduction', 33, true],
+            ['Other Deductions', 'deduction', 34, true],
             ['Information', 'info', 80, false],
         ];
         foreach ($starter as [$name, $type, $order, $combine]) {
