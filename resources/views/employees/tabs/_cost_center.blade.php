@@ -1,9 +1,11 @@
 @php
     $ccService = app(\App\Services\CostCenterService::class);
     $ccNodes = $ccService->nodes();
+    $ccCenters = $ccService->costCenters();
+    $ccPlacements = $ccService->placements();
     $ccHistory = \App\Models\EmployeeCostCenter::where('employee_id', $employee->id)->orderByDesc('effective_from')->orderByDesc('id')->get();
     $ccNow = $ccService->inForce([$employee->id], today())->get($employee->id);
-    $ccLabel = $ccNow ? \App\Payroll\CostCenterTree::label($ccNodes, (int) $ccNow->cost_center_id, config('costcenters.separator')) : null;
+    $ccLabel = $ccNow ? (isset($ccPlacements[(int) $ccNow->placement_id]) ? \App\Payroll\CostCenterTree::placementLabel($ccNodes, $ccCenters, $ccPlacements[(int) $ccNow->placement_id], config('costcenters.separator')) : $ccNow->path_label) : null;
     $ccCan = auth()->user()->can('cost-centers.assign');
     $ccInput = 'mt-1.5 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600';
 @endphp
@@ -45,7 +47,7 @@
             <x-card title="Change the cost center">
                 <form method="POST" action="{{ route('cost-centers.employee.store', $employee) }}" class="space-y-4">
                     @csrf
-                    <x-combobox name="cost_center_id" label="Cost center" :options="$ccService->leafOptions($ccNodes)" placeholder="Choose a cost center" hint="Only the lowest level of each branch can be chosen." />
+                    <x-combobox name="placement_id" label="Cost center (full path)" :options="$ccService->placementOptions($ccNodes, $ccCenters, $ccPlacements)" placeholder="Choose a full path" hint="Group path > cost center. Type to search." :min-search="1" />
                     <x-input name="effective_from" type="date" label="Effective from" :value="today()->toDateString()" required />
                     <x-input name="change_note" label="Reason" required />
                     <x-button type="submit" class="w-full">Save cost center</x-button>

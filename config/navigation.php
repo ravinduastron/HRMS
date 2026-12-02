@@ -39,7 +39,6 @@ return [
                 ['label' => 'Import from Excel', 'url' => '/payroll/inputs/import', 'can' => 'pay-inputs.import', 'live' => true],
                 ['label' => 'History',           'url' => '/payroll/inputs/history', 'can' => 'pay-inputs.view', 'live' => true],
             ]],
-            ['label' => 'Pay runs', 'icon' => 'banknotes', 'url' => '/payroll/runs', 'can' => 'pay-runs.view', 'live' => true],
             ['label' => 'Expense claims', 'icon' => 'banknotes', 'url' => '/payroll/expense-claims', 'can' => 'expense-claims.view', 'live' => true],
             ['label' => 'Compensation', 'icon' => 'document', 'children' => [
                 ['label' => 'Salary structures', 'url' => '/compensation/structures', 'can' => 'salary-structures.view', 'live' => true],
@@ -64,7 +63,8 @@ return [
                 ['label' => 'Employee rates',     'url' => '/payroll/statutory/employee-rates', 'can' => 'statutory.view', 'live' => true],
             ]],
             ['label' => 'Cost centers', 'icon' => 'chart', 'children' => [
-                ['label' => 'Cost center tree',     'url' => '/payroll/cost-centers', 'can' => 'cost-centers.view', 'live' => true],
+                ['label' => 'Cost centers',         'url' => '/payroll/cost-centers', 'can' => 'cost-centers.view', 'live' => true],
+                ['label' => 'Cost center tree',     'url' => '/payroll/cost-centers/tree', 'can' => 'cost-centers.view', 'live' => true],
                 ['label' => 'Assign to employees',  'url' => '/payroll/cost-centers/assign', 'can' => 'cost-centers.assign', 'live' => true],
             ]],
         ],

@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\CostCenter;
+use App\Models\CostCenterPlacement;
 use App\Models\Employee;
 use App\Models\EmployeeCostCenter;
 use App\Models\Scheme;
@@ -29,7 +29,7 @@ class CostCenterAssignmentController extends Controller
 
         return view('payroll.cost-centers.assign', [
             'employees' => $employees, 'current' => $this->service->inForce($employees->pluck('id')->all(), today()),
-            'nodes' => $nodes, 'options' => $this->service->leafOptions($nodes),
+            'nodes' => $nodes, 'costCenters' => $this->service->costCenters(), 'placements' => $this->service->placements(), 'options' => $this->service->placementOptions($nodes),
             'schemes' => Scheme::visibleTo($request->user())->orderBy('name')->get(),
             'departments' => Employee::whereNotNull('department')->distinct()->orderBy('department')->pluck('department'),
             'mihcmValues' => Employee::whereNotNull('mihcm_costcenter')->distinct()->orderBy('mihcm_costcenter')->pluck('mihcm_costcenter'),
@@ -41,9 +41,9 @@ class CostCenterAssignmentController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $d = $request->validate([
-            'cost_center_id' => ['required', 'integer', 'exists:cost_centers,id'], 'effective_from' => ['required', 'date'], 'change_note' => ['required', 'string', 'max:500'],
+            'placement_id' => ['required', 'integer', 'exists:cost_center_placements,id'], 'effective_from' => ['required', 'date'], 'change_note' => ['required', 'string', 'max:500'],
             'all_matching' => ['nullable', 'boolean'], 'employee_ids' => ['nullable', 'array', 'max:2000'], 'employee_ids.*' => ['integer'],
-        ], ['cost_center_id.required' => 'Choose a cost center.']);
+        ], ['placement_id.required' => 'Choose a cost center.']);
 
         if ($request->boolean('all_matching')) {
             $ids = $this->query($request)->limit(self::MAX_ALL + 1)->pluck('id')->all();
@@ -55,7 +55,7 @@ class CostCenterAssignmentController extends Controller
         }
 
         try {
-            $r = $this->service->assignMany($ids, CostCenter::findOrFail($d['cost_center_id']), Carbon::parse($d['effective_from']), $d['change_note'], $request->user());
+            $r = $this->service->assignMany($ids, CostCenterPlacement::findOrFail($d['placement_id']), Carbon::parse($d['effective_from']), $d['change_note'], $request->user());
         } catch (ValidationException $e) {
             return $this->back($request)->with('error', (string) collect($e->errors())->flatten()->first());
         }
@@ -69,12 +69,12 @@ class CostCenterAssignmentController extends Controller
     public function storeForEmployee(Request $request, Employee $employee): RedirectResponse
     {
         $d = $request->validate([
-            'cost_center_id' => ['required', 'integer', 'exists:cost_centers,id'], 'effective_from' => ['required', 'date'], 'change_note' => ['required', 'string', 'max:500'],
-        ], ['cost_center_id.required' => 'Choose a cost center.']);
+            'placement_id' => ['required', 'integer', 'exists:cost_center_placements,id'], 'effective_from' => ['required', 'date'], 'change_note' => ['required', 'string', 'max:500'],
+        ], ['placement_id.required' => 'Choose a cost center.']);
 
         $back = redirect()->route('employees.show', [$employee, 'tab' => 'costcenter']);
         try {
-            $this->service->assign($employee, CostCenter::findOrFail($d['cost_center_id']), Carbon::parse($d['effective_from']), $d['change_note'], $request->user());
+            $this->service->assign($employee, CostCenterPlacement::findOrFail($d['placement_id']), Carbon::parse($d['effective_from']), $d['change_note'], $request->user());
         } catch (ValidationException $e) {
             return $back->with('error', (string) collect($e->errors())->flatten()->first());
         }

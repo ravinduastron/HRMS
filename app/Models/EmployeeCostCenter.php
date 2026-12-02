@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
 
-/** An employee's cost center from a date. Immutable; several can share a date (the last saved is in force). Visible only for employees the user can see. */
+/** An employee's cost center (a placement = full path) from a date. Immutable; several can share a date (the last saved is in force). Visible only for employees the user can see. */
 class EmployeeCostCenter extends Model
 {
     protected $guarded = [];
@@ -34,8 +34,18 @@ class EmployeeCostCenter extends Model
         return $this->belongsTo(Employee::class);
     }
 
+    public function placement(): BelongsTo
+    {
+        return $this->belongsTo(CostCenterPlacement::class, 'placement_id');
+    }
+
     public function costCenter(): BelongsTo
     {
         return $this->belongsTo(CostCenter::class);
+    }
+
+    public function node(): BelongsTo
+    {
+        return $this->belongsTo(CostCenterNode::class, 'node_id');
     }
 }

@@ -117,8 +117,8 @@ return [
         'roles.toggle' => 'Activate / deactivate roles',
     ],
     'Cost centers' => [
-        'cost-centers.view'   => 'View the cost center tree and employee cost centers (of your schemes)',
-        'cost-centers.manage' => 'Add, rename, activate and deactivate cost centers (also needs all-scheme access)',
+        'cost-centers.view'   => 'View cost centers, the cost center tree and employee cost centers (of your schemes)',
+        'cost-centers.manage' => 'Add, rename, activate and deactivate cost centers and groups, and place cost centers in the tree (also needs all-scheme access)',
         'cost-centers.assign' => 'Assign cost centers to employees (of your schemes)',
     ],
     'Expense claims' => [

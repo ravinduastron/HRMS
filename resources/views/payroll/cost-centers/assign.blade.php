@@ -5,7 +5,7 @@
 @php
     $field = 'block w-full rounded-md border border-slate-300 bg-white py-2 px-3 text-sm focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600';
     $sep = config('costcenters.separator');
-    $label = fn ($row) => $row ? \App\Payroll\CostCenterTree::label($nodes, (int) $row->cost_center_id, $sep) : null;
+    $label = fn ($row) => $row && isset($placements[(int) $row->placement_id]) ? \App\Payroll\CostCenterTree::placementLabel($nodes, $costCenters, $placements[(int) $row->placement_id], $sep) : ($row?->path_label);
     $f = $filters;
 @endphp
 <x-page-header title="Assign cost centers" description="Filter the employees, choose a cost center and the date it starts. Employees get it as a new entry; the history is kept.">
@@ -39,11 +39,11 @@
 
         <x-card title="Assign">
             <div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <x-combobox name="cost_center_id" label="Cost center" :options="$options" placeholder="Choose a cost center" hint="Only the lowest level of each branch can be chosen." />
+                <x-combobox name="placement_id" label="Cost center (full path)" :options="$options" placeholder="Choose a full path" hint="Group path > cost center. Type to search." :min-search="1" />
                 <x-input name="effective_from" type="date" label="Effective from" :value="old('effective_from', today()->toDateString())" required />
                 <div class="lg:col-span-2"><x-input name="change_note" label="Reason" :value="old('change_note')" required placeholder="e.g. Initial allocation" /></div>
             </div>
-            @error('cost_center_id')<p class="mt-2 text-sm text-red-600">{{ $message }}</p>@enderror
+            @error('placement_id')<p class="mt-2 text-sm text-red-600">{{ $message }}</p>@enderror
             <label class="mt-4 flex items-center gap-2 text-sm text-slate-700">
                 <input type="checkbox" name="all_matching" value="1" x-model="all" class="size-4 accent-brand-700">
                 Apply to all {{ $employees->total() }} employees matching the filters, not only the ones ticked on this page
