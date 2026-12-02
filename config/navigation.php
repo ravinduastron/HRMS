@@ -39,6 +39,7 @@ return [
                 ['label' => 'Import from Excel', 'url' => '/payroll/inputs/import', 'can' => 'pay-inputs.import', 'live' => true],
                 ['label' => 'History',           'url' => '/payroll/inputs/history', 'can' => 'pay-inputs.view', 'live' => true],
             ]],
+            ['label' => 'Pay runs', 'icon' => 'banknotes', 'url' => '/payroll/runs', 'can' => 'pay-runs.view', 'live' => true],
             ['label' => 'Expense claims', 'icon' => 'banknotes', 'url' => '/payroll/expense-claims', 'can' => 'expense-claims.view', 'live' => true],
             ['label' => 'Compensation', 'icon' => 'document', 'children' => [
                 ['label' => 'Salary structures', 'url' => '/compensation/structures', 'can' => 'salary-structures.view', 'live' => true],
