@@ -22,7 +22,6 @@ return new class extends Migration
             $table->string('name', 150);
             $table->timestamps();
             $table->unique(['bank_id', 'code']);
-            $table->unique(['bank_id', 'name']);
         });
     }
 

@@ -62,7 +62,7 @@
             </x-table>
             @if ($entries->hasPages())<div class="border-t border-slate-200 px-5 py-3">{{ $entries->links() }}</div>@endif
         </x-card>
-        <p class="text-xs text-slate-500">The previous run is the same employee's latest earlier run that is calculated, reviewed, approved or locked and whose period ended before this one began. A flagged change also appears as a warning on the employee. Employees with errors are not compared@if ($excluded > 0) ({{ $excluded }} now)@endif.</p>
+        <p class="text-xs text-slate-500">The previous run is the same employee's latest earlier run that is calculated, reviewed, approved or locked and whose period ended before this one began. A flagged change also appears as a warning on the employee. Employees with errors are not compared @if ($excluded > 0) ({{ $excluded }} now) @endif.</p>
     @endif
 </div>
 @endsection

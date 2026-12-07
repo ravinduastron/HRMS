@@ -14,7 +14,7 @@
         <x-alert type="warning">This employee has no cost center today. A pay run cannot include them until one is assigned.</x-alert>
     @endunless
 
-    <div class="grid gap-6 lg:grid-cols-3">
+    <div class="grid gap-6 lg:grid-cols-4">
         <div class="space-y-6 lg:col-span-2">
             <x-card title="Cost center today">
                 <dl class="grid gap-4 text-sm sm:grid-cols-2">
@@ -44,6 +44,7 @@
         </div>
 
         @if ($ccCan)
+        <div class="space-y-6 lg:col-span-2">
             <x-card title="Change the cost center">
                 <form method="POST" action="{{ route('cost-centers.employee.store', $employee) }}" class="space-y-4">
                     @csrf
@@ -54,6 +55,7 @@
                     <p class="text-xs text-slate-500">Each change is a new entry. The MiHCM sync never changes it.</p>
                 </form>
             </x-card>
+        </div>
         @endif
     </div>
 </div>

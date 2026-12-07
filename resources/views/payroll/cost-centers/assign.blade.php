@@ -38,7 +38,7 @@
         @foreach ($f as $k => $v)@if ($v !== null && $v !== '')<input type="hidden" name="{{ $k }}" value="{{ $v }}">@endif @endforeach
 
         <x-card title="Assign">
-            <div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="grid items-start gap-4 sm:grid-cols-1 lg:grid-cols-2">
                 <x-combobox name="placement_id" label="Cost center (full path)" :options="$options" placeholder="Choose a full path" hint="Group path > cost center. Type to search." :min-search="1" />
                 <x-input name="effective_from" type="date" label="Effective from" :value="old('effective_from', today()->toDateString())" required />
                 <div class="lg:col-span-2"><x-input name="change_note" label="Reason" :value="old('change_note')" required placeholder="e.g. Initial allocation" /></div>
