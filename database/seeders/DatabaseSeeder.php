@@ -12,7 +12,7 @@ class DatabaseSeeder extends Seeder
     {
         if (! User::where('username', 'admin')->exists()) {
             $admin = (new User)->forceFill([
-                'name'     => 'Payroll Admin',
+                'name'     => 'System Administrator',
                 'username' => 'admin',
                 'email'    => 'admin@astron.lk',
                 'password' => 'ChangeMe#2026',
