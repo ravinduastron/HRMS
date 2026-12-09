@@ -103,37 +103,50 @@ final class PayRunRegister
         ];
     }
 
-    /** Totals per cost center level, rolled up from the cost center stored in each result (finished runs never depend on the current tree). */
     private static function cost(array $items, array $levelNames): array
     {
         $agg = [];
+        $add = function (string $key, int $level, string $name, string $sort, bool $leaf, array $r) use (&$agg) {
+            $agg[$key] ??= ['level' => $level, 'name' => $name, 'sort' => $sort, 'leaf' => $leaf, 'count' => 0, 'gross' => '0', 'deductions' => '0', 'statutory' => '0', 'net' => '0', 'employer' => '0'];
+            $agg[$key]['count']++;
+            foreach (['gross' => $r['gross'], 'deductions' => $r['deductions'], 'statutory' => self::statutory($r), 'net' => $r['net'], 'employer' => self::employer($r)] as $k => $x) {
+                $agg[$key][$k] = Decimal::add($agg[$key][$k], $x);
+            }
+        };
+
         foreach ($items as $i) {
             $r = $i['results'];
-            $levels = $r['cost_center']['levels'] ?? [];
-            $names = [];
+            $cc = $r['cost_center'] ?? null;
+            if (! is_array($cc) || ! isset($cc['groups'], $cc['cost_center_id'])) {
+                $add('none', 0, 'Not available (recalculate the run)', "\\xFF", false, $r);
+                continue;
+            }
             $ids = [];
-            foreach ([1, 2, 3] as $lv) {
-                $n = $levels[$lv] ?? null;
-                if (! $n) {
+            $names = [];
+            $depth = 0;
+            foreach ([1, 2] as $lv) {
+                $g = $cc['groups'][$lv] ?? null;
+                if (! $g) {
                     break;
                 }
-                $names[] = $n['name'];
-                $ids[] = $n['id'];
-                $key = implode('/', $ids);
-                $agg[$key] ??= ['level' => $lv, 'name' => $n['name'], 'sort' => implode("\0", $names), 'count' => 0, 'gross' => '0', 'deductions' => '0', 'statutory' => '0', 'net' => '0', 'employer' => '0'];
-                $agg[$key]['count']++;
-                foreach (['gross' => $r['gross'], 'deductions' => $r['deductions'], 'statutory' => self::statutory($r), 'net' => $r['net'], 'employer' => self::employer($r)] as $k => $x) {
-                    $agg[$key][$k] = Decimal::add($agg[$key][$k], $x);
-                }
+                $ids[] = 'g'.$g['id'];
+                $names[] = $g['name'];
+                $depth++;
+                $add(implode('/', $ids), $depth, $g['name'], implode("\\0", $names), false, $r);
             }
+            $ids[] = 'c'.$cc['cost_center_id'];
+            $names[] = $cc['cost_center_name'];
+            $add(implode('/', $ids), $depth + 1, $cc['cost_center_name'], implode("\\0", $names), true, $r);
         }
         uasort($agg, fn ($a, $b) => strcmp($a['sort'], $b['sort']));
 
+        $leafName = $levelNames[3] ?? 'Cost center';
         $rows = [];
         $top = ['count' => 0, 'gross' => '0', 'deductions' => '0', 'statutory' => '0', 'net' => '0', 'employer' => '0'];
         foreach ($agg as $a) {
-            $rows[] = ['cells' => [$a['name'], $levelNames[$a['level']] ?? 'Level '.$a['level'], (string) $a['count'], ...self::money([$a['gross'], $a['deductions'], $a['statutory'], $a['net'], $a['employer']])], 'hold' => false, 'indent' => $a['level'] - 1];
-            if ($a['level'] === 1) {
+            $label = $a['level'] === 0 ? '' : ($a['leaf'] ? $leafName : ($levelNames[$a['level']] ?? 'Level '.$a['level']));
+            $rows[] = ['cells' => [$a['name'], $label, (string) $a['count'], ...self::money([$a['gross'], $a['deductions'], $a['statutory'], $a['net'], $a['employer']])], 'hold' => false, 'indent' => max(0, $a['level'] - 1)];
+            if ($a['level'] <= 1 && ! $a['leaf']) { // top-level groups (and the "not available" line) add up to the total
                 $top['count'] += $a['count'];
                 foreach (['gross', 'deductions', 'statutory', 'net', 'employer'] as $k) {
                     $top[$k] = Decimal::add($top[$k], $a[$k]);
@@ -142,7 +155,7 @@ final class PayRunRegister
         }
 
         return [
-            'head' => ['Cost center', 'Level', 'Employees', 'Gross', 'Deductions', 'EPF / MSPS + tax', 'Net pay', 'Employer cost'], 'textCols' => 3, 'rows' => $rows,
+            'head' => ['Group / cost center', 'Level', 'Employees', 'Gross', 'Deductions', 'EPF / MSPS + tax', 'Net pay', 'Employer cost'], 'textCols' => 3, 'rows' => $rows,
             'foot' => ['Total', '', (string) $top['count'], ...self::money([$top['gross'], $top['deductions'], $top['statutory'], $top['net'], $top['employer']])],
         ];
     }
