@@ -164,7 +164,7 @@ $groupMap = ($groups ?? collect())->map(fn ($g) => ['id' => $g->id, 'name' => $g
         <x-card title="Statutory and payment rules">
             <p class="mb-3 text-sm text-slate-500">Flags tell the payroll engine which base this component belongs to. EPF and MSPS are separate bases: each employee is calculated on the base of their own fund. Rates and tax tables are configured separately.</p>
             <div class="grid gap-3 sm:grid-cols-2">
-                @foreach (['epf_applicable' => 'Counts for EPF', 'msps_applicable' => 'Counts for MSPS', 'etf_applicable' => 'Counts for ETF', 'tax_applicable' => 'Taxable income', 'ot_base' => 'Part of the overtime base'] as $k => $t)
+                @foreach (['epf_applicable' => 'Applicable for EPF', 'msps_applicable' => 'Applicable for MSPS', 'etf_applicable' => 'Applicable for ETF', 'tax_applicable' => 'Taxable income', 'ot_base' => 'Part of the overtime base'] as $k => $t)
                 <label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="{{ $k }}" value="1" class="size-4 accent-brand-700" @checked($flag($k))> {{ $t }}</label>
                 @endforeach
             </div>

@@ -10,6 +10,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
+use App\Payroll\Decimal;
 
 /** Excel upload of pay inputs: template, upload, review, apply, reverse. Uploads are visible for the schemes the user may see. */
 class PayInputImportController extends Controller
@@ -33,14 +34,17 @@ class PayInputImportController extends Controller
 
         return response($this->import->template($period, array_map('intval', $d['components'] ?? [])), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="pay-inputs-'.$period->period_start->format('Y-m').'-c'.$period->cycle_no.'-scheme'.$period->scheme_id.'.xlsx"', 'Cache-Control' => 'no-store',
+            'Content-Disposition' => 'attachment; filename="pay-inputs-' . $period->period_start->format('Y-m') . '-c' . $period->cycle_no . '-scheme' . $period->scheme_id . '.xlsx"',
+            'Cache-Control' => 'no-store',
         ]);
     }
 
     public function upload(Request $request): RedirectResponse
     {
-        $request->validate(['period' => ['required', 'integer'], 'file' => ['required', 'file', 'extensions:xlsx', 'max:5120']],
-            ['file.extensions' => 'Upload an Excel .xlsx file (use the template).', 'file.max' => 'The file is too large.']);
+        $request->validate(
+            ['period' => ['required', 'integer'], 'file' => ['required', 'file', 'extensions:xlsx', 'max:5120']],
+            ['file.extensions' => 'Upload an Excel .xlsx file (use the template).', 'file.max' => 'The file is too large.']
+        );
         $period = PayPeriod::findOrFail($request->input('period'));
         $file = $request->file('file');
 
@@ -53,10 +57,23 @@ class PayInputImportController extends Controller
     {
         $status = in_array($request->query('status'), ['valid', 'error', 'applied'], true) ? $request->query('status') : null;
         $batch->load('period');
+        $rows = $batch->rows()->when($status, fn($q, $s) => $q->where('status', $s))->paginate(40)->withQueryString();
+
+        $totals = [];
+        foreach ($rows as $r) {
+            if ($r->status == "valid") {
+                $i =  $r->data;
+                $totals[$i['component_code']] ??= ['sum' => '0', 'count' => 0];
+                $totals[$i['component_code']]['sum'] = Decimal::add($totals[$i['component_code']]['sum'], (string) $i['amount']);
+                $totals[$i['component_code']]['count']++;
+            }
+        }
 
         return view('payroll.inputs.import.show', [
-            'batch' => $batch, 'status' => $status,
-            'rows' => $batch->rows()->when($status, fn ($q, $s) => $q->where('status', $s))->paginate(40)->withQueryString(),
+            'batch' => $batch,
+            'status' => $status,
+            'rows' => $rows,
+            'totals' => $totals,
             'warningRows' => $batch->rows()->whereNotNull('warnings')->count(),
         ]);
     }
@@ -65,7 +82,7 @@ class PayInputImportController extends Controller
     {
         $r = $this->import->apply($batch, $request->user());
 
-        return redirect()->route('pay-inputs.import.show', $batch)->with('status', "{$r['applied']} value(s) applied".($r['unchanged'] ? ", {$r['unchanged']} unchanged." : '.'));
+        return redirect()->route('pay-inputs.import.show', $batch)->with('status', "{$r['applied']} value(s) applied" . ($r['unchanged'] ? ", {$r['unchanged']} unchanged." : '.'));
     }
 
     public function discard(Request $request, PayInputBatch $batch): RedirectResponse
