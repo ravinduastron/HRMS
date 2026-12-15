@@ -28,6 +28,18 @@ final class PayRunRegister
         return Decimal::round(Decimal::add(Decimal::add($r['statutory']['employee_fund'], $r['statutory']['apit']), $r['statutory']['dividend_tax']), 2);
     }
 
+    /** Tax withheld: APIT + dividend tax. */
+    public static function tax(array $r): string
+    {
+        return Decimal::round(Decimal::add($r['statutory']['apit'], $r['statutory']['dividend_tax']), 2);
+    }
+
+    /** Employee contributions: EPF / MSPS */
+    public static function employee_contribution(array $r): string
+    {
+        return Decimal::round($r['statutory']['employee_fund'], 2);
+    }
+
     /** Employer EPF / MSPS + ETF + employer-contribution components. */
     public static function employer(array $r): string
     {
@@ -37,18 +49,18 @@ final class PayRunRegister
     private static function summary(array $items): array
     {
         $rows = [];
-        $sum = array_fill_keys(['gross', 'deductions', 'statutory', 'net', 'employer'], '0');
+        $sum = array_fill_keys(['gross', 'deductions', 'employee_contribution', 'tax', 'net', 'employer'], '0');
         foreach ($items as $i) {
             $r = $i['results'];
-            $v = ['gross' => $r['gross'], 'deductions' => $r['deductions'], 'statutory' => self::statutory($r), 'net' => $r['net'], 'employer' => self::employer($r)];
+            $v = ['gross' => $r['gross'], 'deductions' => $r['deductions'], 'employee_contribution' => self::employee_contribution($r), 'tax' => self::tax($r), 'net' => $r['net'], 'employer' => self::employer($r)];
             foreach ($v as $k => $x) {
                 $sum[$k] = Decimal::add($sum[$k], $x);
             }
-            $rows[] = ['cells' => [$i['no'], $i['name'], $i['dept'] ?? '', $r['cost_center']['path'] ?? '', $i['hold'] ? 'On hold' : 'To be paid', $v['gross'], $v['deductions'], $v['statutory'], $v['net'], $v['employer']], 'hold' => $i['hold'], 'indent' => 0];
+            $rows[] = ['cells' => [$i['no'], $i['name'], $i['dept'] ?? '', $r['cost_center']['path'] ?? '', $i['hold'] ? 'On hold' : 'To be paid', $v['gross'], $v['deductions'], $v['employee_contribution'], $v['tax'], $v['net'], $v['employer']], 'hold' => $i['hold'], 'indent' => 0];
         }
 
         return [
-            'head' => ['Employee no', 'Name', 'Department', 'Cost center', 'Payment', 'Gross', 'Deductions', 'EPF / MSPS + tax', 'Net pay', 'Employer cost'], 'textCols' => 5, 'rows' => $rows,
+            'head' => ['Employee no', 'Name', 'Department', 'Cost center', 'Payment', 'Gross', 'Deductions', 'EPF / MSPS', 'Tax', 'Net pay', 'Employer cost'], 'textCols' => 5, 'rows' => $rows,
             'foot' => ['', 'Total', '', '', '', ...self::money(array_values($sum))],
         ];
     }
@@ -80,7 +92,7 @@ final class PayRunRegister
 
         $rows = [];
         $colSum = array_fill_keys(array_keys($cols), '0');
-        $sum = array_fill_keys(['gross', 'deductions', 'statutory', 'net'], '0');
+        $sum = array_fill_keys(['gross', 'deductions', 'employee_contribution', 'tax', 'net'], '0');
         foreach ($items as $idx => $i) {
             $r = $i['results'];
             $cells = [$i['no'], $i['name']];
@@ -89,7 +101,7 @@ final class PayRunRegister
                 $colSum[$k] = Decimal::add($colSum[$k], $a);
                 $cells[] = Decimal::round($a, 2);
             }
-            $tail = ['gross' => $r['gross'], 'deductions' => $r['deductions'], 'statutory' => self::statutory($r), 'net' => $r['net']];
+            $tail = ['gross' => $r['gross'], 'deductions' => $r['deductions'], 'employee_contribution' => self::employee_contribution($r), 'tax' => self::tax($r),  'net' => $r['net']];
             foreach ($tail as $k => $x) {
                 $sum[$k] = Decimal::add($sum[$k], $x);
                 $cells[] = $x;
@@ -98,7 +110,7 @@ final class PayRunRegister
         }
 
         return [
-            'head' => array_merge(['Employee no', 'Name'], array_column(array_values($cols), 'label'), ['Gross', 'Deductions', 'EPF / MSPS + tax', 'Net pay']), 'textCols' => 2, 'rows' => $rows,
+            'head' => array_merge(['Employee no', 'Name'], array_column(array_values($cols), 'label'), ['Gross', 'Deductions', 'EPF / MSPS', 'Tax', 'Net pay']), 'textCols' => 2, 'rows' => $rows,
             'foot' => ['', 'Total', ...self::money(array_values($colSum)), ...self::money(array_values($sum))],
         ];
     }
@@ -107,9 +119,9 @@ final class PayRunRegister
     {
         $agg = [];
         $add = function (string $key, int $level, string $name, string $sort, bool $leaf, array $r) use (&$agg) {
-            $agg[$key] ??= ['level' => $level, 'name' => $name, 'sort' => $sort, 'leaf' => $leaf, 'count' => 0, 'gross' => '0', 'deductions' => '0', 'statutory' => '0', 'net' => '0', 'employer' => '0'];
+            $agg[$key] ??= ['level' => $level, 'name' => $name, 'sort' => $sort, 'leaf' => $leaf, 'count' => 0, 'gross' => '0', 'deductions' => '0', 'employee_contribution' => '0', 'tax' => '0', 'net' => '0', 'employer' => '0'];
             $agg[$key]['count']++;
-            foreach (['gross' => $r['gross'], 'deductions' => $r['deductions'], 'statutory' => self::statutory($r), 'net' => $r['net'], 'employer' => self::employer($r)] as $k => $x) {
+            foreach (['gross' => $r['gross'], 'deductions' => $r['deductions'], 'employee_contribution' => self::employee_contribution($r), 'tax' => self::tax($r), 'net' => $r['net'], 'employer' => self::employer($r)] as $k => $x) {
                 $agg[$key][$k] = Decimal::add($agg[$key][$k], $x);
             }
         };
@@ -142,21 +154,21 @@ final class PayRunRegister
 
         $leafName = $levelNames[3] ?? 'Cost center';
         $rows = [];
-        $top = ['count' => 0, 'gross' => '0', 'deductions' => '0', 'statutory' => '0', 'net' => '0', 'employer' => '0'];
+        $top = ['count' => 0, 'gross' => '0', 'deductions' => '0', 'employee_contribution' => '0', 'tax' => '0', 'net' => '0', 'employer' => '0'];
         foreach ($agg as $a) {
             $label = $a['level'] === 0 ? '' : ($a['leaf'] ? $leafName : ($levelNames[$a['level']] ?? 'Level '.$a['level']));
-            $rows[] = ['cells' => [$a['name'], $label, (string) $a['count'], ...self::money([$a['gross'], $a['deductions'], $a['statutory'], $a['net'], $a['employer']])], 'hold' => false, 'indent' => max(0, $a['level'] - 1)];
+            $rows[] = ['cells' => [$a['name'], $label, (string) $a['count'], ...self::money([$a['gross'], $a['deductions'], $a['employee_contribution'], $a['tax'], $a['net'], $a['employer']])], 'hold' => false, 'indent' => max(0, $a['level'] - 1)];
             if ($a['level'] <= 1 && ! $a['leaf']) { // top-level groups (and the "not available" line) add up to the total
                 $top['count'] += $a['count'];
-                foreach (['gross', 'deductions', 'statutory', 'net', 'employer'] as $k) {
+                foreach (['gross', 'deductions', 'employee_contribution', 'tax', 'net', 'employer'] as $k) {
                     $top[$k] = Decimal::add($top[$k], $a[$k]);
                 }
             }
         }
 
         return [
-            'head' => ['Group / cost center', 'Level', 'Employees', 'Gross', 'Deductions', 'EPF / MSPS + tax', 'Net pay', 'Employer cost'], 'textCols' => 3, 'rows' => $rows,
-            'foot' => ['Total', '', (string) $top['count'], ...self::money([$top['gross'], $top['deductions'], $top['statutory'], $top['net'], $top['employer']])],
+            'head' => ['Group / cost center', 'Level', 'Employees', 'Gross', 'Deductions', 'EPF / MSPS', 'Tax', 'Net pay', 'Employer cost'], 'textCols' => 3, 'rows' => $rows,
+            'foot' => ['Total', '', (string) $top['count'], ...self::money([$top['gross'], $top['deductions'], $top['employee_contribution'], $top['tax'], $top['net'], $top['employer']])],
         ];
     }
 
