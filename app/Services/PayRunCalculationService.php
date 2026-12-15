@@ -158,6 +158,9 @@ class PayRunCalculationService
                 if (! empty($hpDue[$eid]['lines']) && HirePurchaseService::hasLeft($e)) {
                     $extraWarn[] = 'The employee has left or is inactive but still has hire purchase installments. Nothing is stopped automatically.';
                 }
+                if (HirePurchaseService::hasLeft($e) && \App\Models\Loan::withoutGlobalScopes()->where('employee_id', $eid)->where('status', 'active')->exists()) {
+                    $extraWarn[] = 'The employee has left or is inactive but still has an active loan. Decide how it is recovered.';
+                }
 
                 $r = PayRunCalculator::employee([
                     'period' => $periodIn,

@@ -10,6 +10,9 @@ final class PayRunStatus
     /** Employees, days, hours, variables and manual lines can change only before approval. */
     public const EDITABLE = ['draft', 'calculated', 'reviewed'];
 
+    /** The step that moves a run on from each status. */
+    public const STEP_FROM = ['calculated' => 'review', 'reviewed' => 'approve', 'approved' => 'lock'];
+
     public static function canEdit(string $status): bool
     {
         return in_array($status, self::EDITABLE, true);
@@ -24,6 +27,27 @@ final class PayRunStatus
     public static function canCancel(string $status): bool
     {
         return self::canEdit($status);
+    }
+
+    public static function canReview(string $status): bool
+    {
+        return $status === 'calculated';
+    }
+
+    public static function canApprove(string $status): bool
+    {
+        return $status === 'reviewed';
+    }
+
+    public static function canLock(string $status): bool
+    {
+        return $status === 'approved';
+    }
+
+    /** The status a step needs the run to be in: review, approve or lock. */
+    public static function requiredFor(string $step): ?string
+    {
+        return array_search($step, self::STEP_FROM, true) ?: null;
     }
 
     /** The paying account can change until the run is locked. */

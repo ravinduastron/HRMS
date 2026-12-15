@@ -134,5 +134,8 @@ return [
         'pay-runs.calculate' => 'Calculate and recalculate a pay run',
         'pay-runs.amounts'   => 'See calculated amounts (net pay, totals, pay lines) in a pay run',
         'pay-runs.export' => 'Export the pay run register to CSV (also needs the permission to see amounts)',
+        'pay-runs.review'  => 'Review a calculated pay run',
+        'pay-runs.approve' => 'Approve a reviewed pay run',
+        'pay-runs.lock'    => 'Lock an approved pay run (records loan and hire purchase installments, locks the pay period)',
     ],
 ];

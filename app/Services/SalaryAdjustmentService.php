@@ -23,6 +23,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Throwable;
+use App\Services\PayRunLifecycleService;
 
 /**
  * Salary adjustments (increments etc.) for the employees of ONE scheme. Rows are staged and checked first; nothing changes until the
@@ -386,6 +387,10 @@ class SalaryAdjustmentService
             $byEmployee = SalaryAdjustmentLine::withoutGlobalScopes()->where('salary_adjustment_batch_id', $batch->id)->get()->groupBy('employee_id');
             if ($byEmployee->isEmpty()) {
                 throw ValidationException::withMessages(['reason' => 'This adjustment changed no amounts, so there is nothing to roll back.']);
+            }
+
+            if (app(PayRunLifecycleService::class)->salaryUsedByLockedRun($byEmployee->keys()->map(fn ($i) => (int) $i)->all(), $batch->effective_from)) {
+                throw ValidationException::withMessages(['reason' => 'A locked pay run has already used this salary, so the adjustment cannot be rolled back. Make a new adjustment instead.']);
             }
 
             $blocked = [];

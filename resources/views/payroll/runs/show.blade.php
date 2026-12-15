@@ -47,6 +47,8 @@
     @elseif ($run->status === 'draft')
         <x-alert type="warning">This run was changed after it was calculated, so the results below are out of date. Press Recalculate.</x-alert>
     @endif
+    
+    @include('payroll.runs._lifecycle')
 
     <div class="grid gap-4 sm:grid-cols-3">
         <x-stat-card label="Employees" :value="number_format($counts['employees'])" />

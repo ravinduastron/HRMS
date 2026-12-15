@@ -24,6 +24,7 @@ class PayRun extends Model
         return [
             'calculated_at' => 'datetime', 'reviewed_at' => 'datetime', 'approved_at' => 'datetime',
             'locked_at' => 'datetime', 'cancelled_at' => 'datetime', 'calc_summary' => 'encrypted:array',
+            'account_snapshot' => 'array',
         ];
     }
 

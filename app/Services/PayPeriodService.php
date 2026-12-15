@@ -126,6 +126,9 @@ class PayPeriodService
             if ($p->status === 'locked') {
                 throw ValidationException::withMessages(['period' => 'This pay period is locked by a pay run and cannot be reopened.']);
             }
+            if (\App\Models\PayRun::withoutGlobalScopes()->where('pay_period_id', $p->id)->whereIn('status', ['approved', 'locked'])->exists()) {
+                throw ValidationException::withMessages(['period' => 'An approved or locked pay run uses this pay period, so it cannot be reopened.']);
+            }
             if ($p->status !== 'closed') {
                 throw ValidationException::withMessages(['period' => 'Only a closed pay period can be reopened.']);
             }

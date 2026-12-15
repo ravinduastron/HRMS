@@ -59,6 +59,11 @@ class LoanDeductionController extends Controller
     /** Until the pay run records deductions itself, this rolls the month's installments forward. */
     public function record(Request $request): RedirectResponse
     {
+        $month = \Carbon\Carbon::createFromFormat('Y-m-d', $request->input('month').'-01');
+        if (app(\App\Services\PayRunLifecycleService::class)->monthHasRuns($month)) {
+            return back()->with('error', 'A pay run exists for this month: the run records the installments itself when it is locked.');
+        }
+
         $d = $request->validate(['month' => ['required', 'regex:/^\d{4}-\d{2}$/'], 'scheme' => ['nullable', 'integer']]);
         $r = $this->loans->recordMonth(Carbon::createFromFormat('Y-m-d', $d['month'].'-01'), $request->user(), $d['scheme'] ?? null);
 

@@ -20,26 +20,26 @@ return [
                 ['label' => 'Directory',    'url' => '/employees', 'can' => 'employees.view', 'live' => true],
                 ['label' => 'Sync history', 'url' => '/employees/sync', 'can' => 'employees.sync-log', 'all_schemes' => true, 'live' => true],
             ]],
-            ['label' => 'Time & Attendance', 'icon' => 'clock', 'children' => [
-                ['label' => 'Timesheets', 'url' => '/attendance/timesheets', 'can' => 'attendance.view', 'live' => true],
-                ['label' => 'Load data',  'url' => '/attendance/load', 'can' => 'attendance.load-log', 'all_schemes' => true, 'live' => true],
-            ]],
-            ['label' => 'Leave', 'icon' => 'calendar', 'children' => [
-                ['label' => 'Requests',    'url' => '/leave/requests', 'can' => 'leave.view', 'live' => true],
-                ['label' => 'Leave types', 'url' => '/leave/types', 'can' => 'leave-types.manage', 'live' => true],
-            ]],
+            // ['label' => 'Time & Attendance', 'icon' => 'clock', 'children' => [
+            //     ['label' => 'Timesheets', 'url' => '/attendance/timesheets', 'can' => 'attendance.view', 'live' => true],
+            //     ['label' => 'Load data',  'url' => '/attendance/load', 'can' => 'attendance.load-log', 'all_schemes' => true, 'live' => true],
+            // ]],
+            // ['label' => 'Leave', 'icon' => 'calendar', 'children' => [
+            //     ['label' => 'Requests',    'url' => '/leave/requests', 'can' => 'leave.view', 'live' => true],
+            //     ['label' => 'Leave types', 'url' => '/leave/types', 'can' => 'leave-types.manage', 'live' => true],
+            // ]],
         ],
     ],
     [
         'heading' => 'Payroll',
         'items' => [
             ['label' => 'Pay periods', 'icon' => 'calendar', 'url' => '/payroll/periods', 'can' => 'pay-periods.view', 'live' => true],
-            ['label' => 'Pay inputs', 'icon' => 'banknotes', 'children' => [
+            ['label' => 'Pay inputs', 'icon' => 'pencil-square', 'children' => [
                 ['label' => 'Inputs',            'url' => '/payroll/inputs', 'can' => 'pay-inputs.view', 'live' => true],
                 ['label' => 'Import from Excel', 'url' => '/payroll/inputs/import', 'can' => 'pay-inputs.import', 'live' => true],
                 ['label' => 'History',           'url' => '/payroll/inputs/history', 'can' => 'pay-inputs.view', 'live' => true],
             ]],
-            ['label' => 'Pay runs', 'icon' => 'banknotes', 'url' => '/payroll/runs', 'can' => 'pay-runs.view', 'live' => true],
+            ['label' => 'Pay runs', 'icon' => 'play-circle', 'url' => '/payroll/runs', 'can' => 'pay-runs.view', 'live' => true],
             ['label' => 'Expense claims', 'icon' => 'banknotes', 'url' => '/payroll/expense-claims', 'can' => 'expense-claims.view', 'live' => true],
             ['label' => 'Compensation', 'icon' => 'document', 'children' => [
                 ['label' => 'Salary structures', 'url' => '/compensation/structures', 'can' => 'salary-structures.view', 'live' => true],
@@ -47,13 +47,13 @@ return [
                 ['label' => 'Pay components',    'url' => '/payroll/components', 'can' => 'pay-components.view', 'live' => true],
                 ['label' => 'Component groups',  'url' => '/payroll/groups', 'can' => 'pay-component-groups.view', 'live' => true],
             ]],
-            ['label' => 'Loans & advances', 'icon' => 'banknotes', 'children' => [
+            ['label' => 'Loans & advances', 'icon' => 'hand-coins', 'children' => [
                 ['label' => 'Loans',               'url' => '/payroll/loans', 'can' => 'loans.view', 'live' => true],
                 ['label' => 'Loan types',          'url' => '/payroll/loans/types', 'can' => 'loans.view', 'live' => true],
                 ['label' => 'Monthly deductions',  'url' => '/payroll/loans/deductions', 'can' => 'loans.view', 'live' => true],
-                ['label' => 'Fair value',          'url' => '/payroll/loans/fair-value', 'can' => 'loans.valuation', 'live' => true],
+                // ['label' => 'Fair value',          'url' => '/payroll/loans/fair-value', 'can' => 'loans.valuation', 'live' => true],
             ]],
-            ['label' => 'Hire purchases', 'icon' => 'chart', 'children' => [
+            ['label' => 'Hire purchases', 'icon' => 'shopping-bag', 'children' => [
                 ['label' => 'Hire purchases',      'url' => '/payroll/hire-purchases', 'can' => 'hire-purchases.view', 'live' => true],
                 ['label' => 'Vendors',             'url' => '/payroll/hire-purchases/vendors', 'can' => 'hire-purchases.view', 'live' => true],
                 ['label' => 'Monthly deductions',  'url' => '/payroll/hire-purchases/deductions', 'can' => 'hire-purchases.view', 'live' => true],

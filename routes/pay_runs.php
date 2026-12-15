@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\PayRunController;
+use App\Http\Controllers\PayRunLifecycleController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -17,6 +18,9 @@ Route::prefix('payroll/runs')->group(function () {
     Route::get('{run}/register/export', [PayRunController::class, 'registerExport'])->middleware(['can:pay-runs.amounts', 'can:pay-runs.export'])->whereNumber('run')->name('pay-runs.register.export');
     Route::get('{run}/variance', [PayRunController::class, 'variance'])->middleware('can:pay-runs.amounts')->whereNumber('run')->name('pay-runs.variance');
     Route::post('{run}/calculate', [PayRunController::class, 'calculate'])->middleware('can:pay-runs.calculate')->whereNumber('run')->name('pay-runs.calculate');
+    Route::post('{run}/review', [PayRunLifecycleController::class, 'review'])->middleware('can:pay-runs.review')->whereNumber('run')->name('pay-runs.review');
+    Route::post('{run}/approve', [PayRunLifecycleController::class, 'approve'])->middleware('can:pay-runs.approve')->whereNumber('run')->name('pay-runs.approve');
+    Route::post('{run}/lock', [PayRunLifecycleController::class, 'lock'])->middleware('can:pay-runs.lock')->whereNumber('run')->name('pay-runs.lock');
     Route::post('{run}/cancel', [PayRunController::class, 'cancel'])->middleware('can:pay-runs.cancel')->whereNumber('run')->name('pay-runs.cancel');
     Route::patch('{run}/account', [PayRunController::class, 'account'])->middleware('can:pay-runs.create')->whereNumber('run')->name('pay-runs.account');
 
