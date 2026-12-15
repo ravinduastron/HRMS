@@ -9,11 +9,15 @@ use LogicException;
 
 /**
  * One pay cycle of a scheme in a month. Visible only for the schemes the user may see (same scope as salary structures).
- * Dates change only while the period is Open (a refresh from the scheme's current settings). Closed and Locked periods never change their dates.
+ * Life: Pending (just generated) -> Open -> Closed -> Locked (by a pay run). Dates change only while Pending or Open (a refresh from the scheme's
+ * current settings). Closed and Locked periods never change their dates. Pending periods are invisible to pay inputs and pay runs.
  */
 class PayPeriod extends Model
 {
-    public const STATUSES = ['open' => 'Open', 'closed' => 'Closed', 'locked' => 'Locked'];
+    public const STATUSES = ['pending' => 'Pending', 'open' => 'Open', 'closed' => 'Closed', 'locked' => 'Locked'];
+
+    /** Statuses in which the dates may still be refreshed and the period removed. */
+    public const EDITABLE = ['pending', 'open'];
 
     protected $guarded = [];
 
@@ -31,7 +35,7 @@ class PayPeriod extends Model
 
         static::updating(function (self $m) {
             $allowed = ['status', 'closed_at', 'closed_by', 'closed_by_name', 'locked_at', 'updated_at'];
-            if ($m->getOriginal('status') === 'open') {
+            if (in_array($m->getOriginal('status'), self::EDITABLE, true)) {
                 $allowed = array_merge($allowed, ['scheme_pay_setting_id', 'tax_year_start', 'tax_year_label', 'period_start', 'period_end', 'windows', 'pay_date_from', 'pay_date_to', 'statutory_applies']);
             }
             if (array_diff(array_keys($m->getDirty()), $allowed)) {
@@ -40,8 +44,8 @@ class PayPeriod extends Model
         });
 
         static::deleting(function (self $m) {
-            if ($m->status !== 'open') {
-                throw new LogicException('Only an open pay period can be removed.');
+            if (! in_array($m->status, self::EDITABLE, true)) {
+                throw new LogicException('Only a pending or open pay period can be removed.');
             }
         });
     }
@@ -51,7 +55,7 @@ class PayPeriod extends Model
         return $this->label();
     }
 
-    /** "Nov 2026 · cycle 1 (1 Nov to 30 Nov)" style short name. */
+    /** "Nov 2026 · cycle 1" style short name. */
     public function label(): string
     {
         return $this->period_start->format('M Y').' · cycle '.$this->cycle_no;
@@ -62,9 +66,20 @@ class PayPeriod extends Model
         return $this->belongsTo(Scheme::class);
     }
 
+    public function isPending(): bool
+    {
+        return $this->status === 'pending';
+    }
+
     public function isOpen(): bool
     {
         return $this->status === 'open';
+    }
+
+    /** Dates may still be refreshed and the period removed. */
+    public function isEditable(): bool
+    {
+        return in_array($this->status, self::EDITABLE, true);
     }
 
     /** Does this stored period hold exactly the dates and settings of a freshly worked-out row (PayPeriodPlan::forMonth)? */

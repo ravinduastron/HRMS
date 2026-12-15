@@ -81,6 +81,9 @@ class PayRunService
                 if ($p->status === 'locked') {
                     throw ValidationException::withMessages(['period' => 'This pay period is locked by an earlier pay run.']);
                 }
+                if ($p->status === 'pending') {
+                    throw ValidationException::withMessages(['period' => 'This pay period is pending. Open it first (Pay periods).']);
+                }
                 $ids = $this->idsToAdd($p, $scope === 'all' ? null : $employeeIds);
 
                 $run = new PayRun;

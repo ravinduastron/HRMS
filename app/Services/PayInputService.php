@@ -94,7 +94,7 @@ class PayInputService
     {
         $schemes = Scheme::visibleTo($user)->orderBy('name')->get();
         $scheme = $schemes->firstWhere('id', $schemeId) ?? $schemes->first();
-        $periods = $scheme ? PayPeriod::where('scheme_id', $scheme->id)->orderByDesc('period_start')->orderByDesc('cycle_no')->limit(60)->get() : collect();
+        $periods = $scheme ? PayPeriod::where('scheme_id', $scheme->id)->where('status', '!=', 'pending')->orderByDesc('period_start')->orderByDesc('cycle_no')->limit(60)->get() : collect();
 
         $today = today();
         $period = $periods->firstWhere('id', $periodId)

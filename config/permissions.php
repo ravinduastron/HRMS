@@ -51,6 +51,7 @@ return [
         'pay-periods.generate' => 'Generate and refresh the pay periods of a scheme for a tax year',
         'pay-periods.close'    => 'Close a pay period',
         'pay-periods.reopen'   => 'Reopen a closed pay period',
+        'pay-periods.open' => 'Open a pending pay period (also lets you open the next period when closing one)',
     ],
     'Pay inputs' => [
         'pay-inputs.view'   => 'View pay inputs and their history (of your schemes)',

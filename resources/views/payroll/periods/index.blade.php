@@ -6,13 +6,14 @@
     $field = 'block w-full rounded-md border border-slate-300 bg-white py-2 px-3 text-sm focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600';
     $fmt = fn ($d) => \Illuminate\Support\Carbon::parse($d)->format('d M Y');
     $short = fn ($d) => \Illuminate\Support\Carbon::parse($d)->format('d M');
-    $color = ['open' => 'green', 'closed' => 'amber', 'locked' => 'slate'];
+    $color = ['pending' => 'brand', 'open' => 'green', 'closed' => 'amber', 'locked' => 'slate'];
+    $canOpen = auth()->user()->can('pay-periods.open');
     $canClose = auth()->user()->can('pay-periods.close');
     $canReopen = auth()->user()->can('pay-periods.reopen');
     $canGenerate = auth()->user()->can('pay-periods.generate');
     $counts = $periods->countBy('status');
 @endphp
-<x-page-header title="Pay periods" description="The stored dates of each pay cycle of a scheme: what attendance is read from and when it is paid. Pay inputs and pay runs pick one of these.">
+<x-page-header title="Pay periods" description="The stored dates of each pay cycle of a scheme: what attendance is read from and when it is paid. Generated periods start as Pending; open the ones you need. Pay inputs and pay runs only see open, closed and locked periods.">
 </x-page-header>
 
 <div class="space-y-6">
@@ -40,19 +41,19 @@
             <x-slot:actions>
                 <div class="flex flex-wrap items-center gap-2">
                     @if ($counts->isNotEmpty())
-                        <span class="text-sm text-slate-500">{{ $periods->count() }} periods · {{ $counts->get('open', 0) }} open · {{ $counts->get('closed', 0) }} closed · {{ $counts->get('locked', 0) }} locked</span>
+                        <span class="text-sm text-slate-500">{{ $periods->count() }} periods · {{ $counts->get('pending', 0) }} pending · {{ $counts->get('open', 0) }} open · {{ $counts->get('closed', 0) }} closed · {{ $counts->get('locked', 0) }} locked</span>
                     @endif
                     @if ($canGenerate && $hasSettings)
                         <x-confirm-action :action="route('pay-periods.generate')" title="Generate the pay periods?" confirm="Generate" variant="primary">
                             <x-slot:trigger><x-button size="sm">Generate periods</x-button></x-slot:trigger>
                             <input type="hidden" name="scheme" value="{{ $scheme->id }}"><input type="hidden" name="year" value="{{ $year }}">
-                            Creates every month and cycle of {{ $years[$year] }} for {{ $scheme->name }}, using the pay settings in force in each month. Periods that already exist are left as they are, so it is safe to repeat.
+                            Creates every month and cycle of {{ $years[$year] }} for {{ $scheme->name }} as <strong>Pending</strong>, using the pay settings in force in each month. Periods that already exist are left as they are, so it is safe to repeat.
                         </x-confirm-action>
                         @if ($periods->isNotEmpty())
-                            <x-confirm-action :action="route('pay-periods.generate')" title="Refresh the open periods?" confirm="Refresh open periods" variant="primary">
-                                <x-slot:trigger><x-button size="sm" variant="secondary">Refresh open periods</x-button></x-slot:trigger>
+                            <x-confirm-action :action="route('pay-periods.generate')" title="Refresh the pending and open periods?" confirm="Refresh periods" variant="primary">
+                                <x-slot:trigger><x-button size="sm" variant="secondary">Refresh pending and open periods</x-button></x-slot:trigger>
                                 <input type="hidden" name="scheme" value="{{ $scheme->id }}"><input type="hidden" name="year" value="{{ $year }}"><input type="hidden" name="refresh" value="1">
-                                Open periods whose dates no longer match the current pay settings are updated, and open periods of a cycle the settings no longer have are removed. Closed and locked periods are never changed.
+                                Pending and open periods whose dates no longer match the current pay settings are updated, and those of a cycle the settings no longer have are removed. Closed and locked periods are never changed.
                             </x-confirm-action>
                         @endif
                     @endif
@@ -67,6 +68,7 @@
                     </tr>
                 </x-slot:head>
                 @forelse ($periods as $p)
+                    @php $next = $nextPending[$p->id] ?? null; @endphp
                     <tr>
                         <td class="whitespace-nowrap px-5 py-3 font-medium text-slate-900">{{ $p->period_start->format('M Y') }}<span class="block text-xs font-normal text-slate-500">Cycle {{ $p->cycle_no }}</span></td>
                         <td class="whitespace-nowrap px-5 py-3">{{ $fmt($p->period_start) }} – {{ $fmt($p->period_end) }}</td>
@@ -86,10 +88,21 @@
                             @if ($p->status === 'closed' && $p->closed_at)<span class="block text-xs text-slate-500">{{ $p->closed_at->format('d M Y H:i') }} · {{ $p->closed_by_name }}</span>@endif</td>
                         <td class="px-5 py-3">
                             <div class="flex justify-end gap-1">
-                                @if ($p->status === 'open' && $canClose)
+                                @if ($p->status === 'pending' && $canOpen)
+                                    <x-confirm-action :action="route('pay-periods.open', $p)" :title="'Open '.$p->label().'?'" confirm="Open period" variant="primary">
+                                        <x-slot:trigger><x-button variant="ghost" size="sm">Open</x-button></x-slot:trigger>
+                                        Pay inputs and pay runs will be able to use this period.
+                                    </x-confirm-action>
+                                @elseif ($p->status === 'open' && $canClose)
                                     <x-confirm-action :action="route('pay-periods.close', $p)" :title="'Close '.$p->label().'?'" confirm="Close period" variant="primary">
                                         <x-slot:trigger><x-button variant="ghost" size="sm">Close</x-button></x-slot:trigger>
                                         No more pay inputs can be added or changed for this period while it is closed. It can be reopened by someone with that permission, until a pay run locks it.
+                                        @if ($next && $canOpen)
+                                            <label class="mt-4 flex items-start gap-2 rounded-md bg-slate-50 p-3 text-sm text-slate-700">
+                                                <input type="checkbox" name="open_next" value="1" checked class="mt-0.5 size-4 accent-brand-700">
+                                                <span>Also open the next period, <strong class="font-medium">{{ $next->label() }}</strong> ({{ $fmt($next->period_start) }} – {{ $fmt($next->period_end) }}).</span>
+                                            </label>
+                                        @endif
                                     </x-confirm-action>
                                 @elseif ($p->status === 'closed' && $canReopen)
                                     <x-confirm-action :action="route('pay-periods.reopen', $p)" :title="'Reopen '.$p->label().'?'" confirm="Reopen period">
