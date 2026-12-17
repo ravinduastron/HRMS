@@ -3,6 +3,7 @@
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AttendanceLoadController;
 use App\Http\Controllers\AuditLogController;
+use App\Http\Controllers\BankAccountImportController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\BankMasterController;
 use App\Http\Controllers\EmployeeBankAccountController;
@@ -44,6 +45,15 @@ Route::middleware(['auth', EnforceAccountPolicy::class])->group(function () {
         Route::get('sync', [EmployeeSyncController::class, 'index'])->middleware(['can:employees.sync-log', 'can:schemes.all'])->name('employees.sync.index');
         Route::post('sync', [EmployeeSyncController::class, 'store'])->middleware(['can:employees.sync', 'can:schemes.all'])->name('employees.sync.store');
         Route::get('sync/{run}', [EmployeeSyncController::class, 'show'])->middleware(['can:employees.sync-log', 'can:schemes.all'])->name('employees.sync.show');
+        // Excel upload of bank accounts (must stay above the {employee} routes)
+        Route::prefix('bank-accounts/import')->middleware(['can:bank-accounts.add', 'can:bank-accounts.import'])->group(function () {
+            Route::get('/', [BankAccountImportController::class, 'index'])->name('employees.bank-import.index');
+            Route::get('template', [BankAccountImportController::class, 'template'])->name('employees.bank-import.template');
+            Route::post('/', [BankAccountImportController::class, 'upload'])->name('employees.bank-import.upload');
+            Route::get('{batch}', [BankAccountImportController::class, 'show'])->name('employees.bank-import.show');
+            Route::post('{batch}/apply', [BankAccountImportController::class, 'apply'])->name('employees.bank-import.apply');
+            Route::post('{batch}/discard', [BankAccountImportController::class, 'discard'])->name('employees.bank-import.discard');
+        });
         Route::get('{employee}', [EmployeeController::class, 'show'])->middleware('can:employees.view')->name('employees.show');
         Route::post('{employee}/bank-accounts', [EmployeeBankAccountController::class, 'store'])->middleware('can:bank-accounts.add')->name('employees.bank-accounts.store');
         Route::patch('{employee}/bank-accounts/{account}/activate', [EmployeeBankAccountController::class, 'activate'])->middleware('can:bank-accounts.activate')->name('employees.bank-accounts.activate');

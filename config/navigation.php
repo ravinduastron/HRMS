@@ -18,6 +18,7 @@ return [
         'items' => [
             ['label' => 'Employees', 'icon' => 'users', 'children' => [
                 ['label' => 'Directory',    'url' => '/employees', 'can' => 'employees.view', 'live' => true],
+                ['label' => 'Bank account upload', 'url' => '/employees/bank-accounts/import', 'can' => 'bank-accounts.import', 'live' => true],
                 ['label' => 'Sync history', 'url' => '/employees/sync', 'can' => 'employees.sync-log', 'all_schemes' => true, 'live' => true],
             ]],
             // ['label' => 'Time & Attendance', 'icon' => 'clock', 'children' => [

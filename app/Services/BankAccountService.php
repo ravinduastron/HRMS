@@ -13,6 +13,10 @@ use RuntimeException;
 /** All bank-account business rules live here, so a future approval workflow has one place to hook into. */
 class BankAccountService
 {
+    /** Format rule shared by the employee screen and the Excel upload. */
+    public const ACCOUNT_NUMBER_REGEX = '/^[0-9A-Za-z\- ]{6,40}$/';
+    public const ACCOUNT_NUMBER_MESSAGE = 'Use 6–40 letters or digits (spaces and dashes are ignored).';
+
     public static function normalise(string $number): string
     {
         return strtoupper(preg_replace('/[\s-]+/', '', $number));
@@ -45,20 +49,11 @@ class BankAccountService
             // Lock the employee row so two simultaneous requests cannot exceed the limit
             Employee::whereKey($employee->id)->lockForUpdate()->firstOrFail();
 
-            $max = config('bank.max_accounts_per_employee');
-            if (BankAccount::where('employee_id', $employee->id)->count() >= $max) {
-                throw ValidationException::withMessages(['account_number' => "An employee can have at most {$max} bank accounts. Remove one first."]);
-            }
-
             $number = self::normalise($data['account_number']);
+            if ($error = $this->ruleViolation($employee->id, (int) $data['bank_id'], $number)) {
+                throw ValidationException::withMessages(['account_number' => $error]);
+            }
             $hash = self::hash((int) $data['bank_id'], $number);
-
-            if (BankAccount::withoutGlobalScopes()->where('account_number_hash', $hash)->where('employee_id', $employee->id)->exists()) {
-                throw ValidationException::withMessages(['account_number' => 'This account is already added for this employee.']);
-            }
-            if (! config('bank.allow_shared_accounts') && BankAccount::withoutGlobalScopes()->where('account_number_hash', $hash)->where('employee_id', '!=', $employee->id)->exists()) {
-                throw ValidationException::withMessages(['account_number' => 'This account number is already registered to another employee.']);
-            }
 
             $hasActive = BankAccount::where('employee_id', $employee->id)->where('is_active', true)->exists();
 
@@ -76,6 +71,32 @@ class BankAccountService
 
             return $account;
         });
+    }
+
+    /**
+     * The limit and uniqueness rules, without saving anything. Used by add() and by the Excel upload check.
+     *
+     * @param  int  $pending  accounts about to be added for this employee (earlier rows of an upload)
+     * @return string|null why the account cannot be added, or null when it can
+     */
+    public function ruleViolation(int $employeeId, int $bankId, string $number, int $pending = 0): ?string
+    {
+        $max = config('bank.max_accounts_per_employee');
+        if (BankAccount::where('employee_id', $employeeId)->count() + $pending >= $max) {
+            return "An employee can have at most {$max} bank accounts. Remove one first.";
+        }
+
+        $hash = self::hash($bankId, self::normalise($number));
+
+        // without global scopes on purpose: removed accounts and other schemes' employees count too
+        if (BankAccount::withoutGlobalScopes()->where('account_number_hash', $hash)->where('employee_id', $employeeId)->exists()) {
+            return 'This account is already added for this employee.';
+        }
+        if (! config('bank.allow_shared_accounts') && BankAccount::withoutGlobalScopes()->where('account_number_hash', $hash)->where('employee_id', '!=', $employeeId)->exists()) {
+            return 'This account number is already registered to another employee.';
+        }
+
+        return null;
     }
 
     public function activate(BankAccount $account): void

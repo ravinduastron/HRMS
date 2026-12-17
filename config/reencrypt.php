@@ -10,6 +10,7 @@ use App\Services\CompanyBankAccountService;
 return [
     'tables' => [
         'employee_bank_accounts' => ['columns' => ['account_number'], 'after' => [BankAccountService::class, 'rehashAll']],
+        'bank_account_import_rows' => ['columns' => ['data']],
         'company_bank_accounts'  => ['columns' => ['account_number'], 'after' => [CompanyBankAccountService::class, 'rehashAll']],
         'employee_salary_lines'  => ['columns' => ['amount']],
         'loans'                  => ['columns' => ['principal']],

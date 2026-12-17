@@ -25,6 +25,7 @@ return [
         'bank-accounts.add'      => 'Add employee bank accounts',
         'bank-accounts.activate' => 'Change the active bank account',
         'bank-accounts.remove'   => 'Remove employee bank accounts',
+        'bank-accounts.import'   => 'Upload employee bank accounts from Excel (also needs "Add employee bank accounts")',
     ],
     'Banks & branches' => [
         'bank-master.view'   => 'View banks and branches',

@@ -21,9 +21,9 @@ class EmployeeBankAccountController extends Controller
         $data = $request->validate([
             'bank_id'             => ['required', 'integer', 'exists:banks,id'],
             'bank_branch_id'      => ['required', 'integer', Rule::exists('bank_branches', 'id')->where('bank_id', $request->input('bank_id'))],
-            'account_number'      => ['required', 'string', 'regex:/^[0-9A-Za-z\- ]{6,40}$/', 'confirmed'],
+            'account_number'      => ['required', 'string', 'regex:'.BankAccountService::ACCOUNT_NUMBER_REGEX, 'confirmed'],
             'account_holder_name' => ['required', 'string', 'max:150'],
-        ], ['account_number.regex' => 'Use 6–40 letters or digits (spaces and dashes are ignored).']);
+        ], ['account_number.regex' => BankAccountService::ACCOUNT_NUMBER_MESSAGE]);
 
         $this->service->add($employee, $data, $request->user());
 
