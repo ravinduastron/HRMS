@@ -18,7 +18,6 @@ return [
         'items' => [
             ['label' => 'Employees', 'icon' => 'users', 'children' => [
                 ['label' => 'Directory',    'url' => '/employees', 'can' => 'employees.view', 'live' => true],
-                ['label' => 'Bank account upload', 'url' => '/employees/bank-accounts/import', 'can' => 'bank-accounts.import', 'live' => true],
                 ['label' => 'Sync history', 'url' => '/employees/sync', 'can' => 'employees.sync-log', 'all_schemes' => true, 'live' => true],
             ]],
             // ['label' => 'Time & Attendance', 'icon' => 'clock', 'children' => [
@@ -51,6 +50,7 @@ return [
             ['label' => 'Loans & advances', 'icon' => 'hand-coins', 'children' => [
                 ['label' => 'Loans',               'url' => '/payroll/loans', 'can' => 'loans.view', 'live' => true],
                 ['label' => 'Loan types',          'url' => '/payroll/loans/types', 'can' => 'loans.view', 'live' => true],
+                ['label' => 'Bulk rate change',    'url' => '/payroll/loans/rates', 'can' => 'loans.manage', 'live' => true],
                 ['label' => 'Monthly deductions',  'url' => '/payroll/loans/deductions', 'can' => 'loans.view', 'live' => true],
                 // ['label' => 'Fair value',          'url' => '/payroll/loans/fair-value', 'can' => 'loans.valuation', 'live' => true],
             ]],

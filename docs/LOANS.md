@@ -28,6 +28,11 @@ Needs the statutory package installed first (this package's AppServiceProvider l
   outstanding balance with the same number of installments left. Earlier installments and deductions are untouched. Nothing is deleted: the
   replaced installments are kept as an earlier schedule version, and the rate history lists previous and new rate, installment before and after, who and why.
   A straight-line loan is re-priced as flat interest on the balance at that point. It cannot apply from a month that was already deducted.
+* **Bulk rate change** (Loans & advances > Bulk rate change, needs loans.manage): choose scheme, loan type, month and new rate. The list shows
+  every active loan of that type in the scheme with its next installment and interest to come, before and after. Tick some or all, give a reason,
+  confirm. Each loan goes through the same calculation as the single change, with its own history, ledger and audit entries. Each loan is saved
+  separately: one that cannot be changed (already at that rate, month already deducted, nothing left from that month) is reported and the others
+  are still changed. There is no bulk undo. The loan type's default rate is not changed. Routes are in routes/loans.php.
 * **Early settlement** (loan page > Settle early): a quote for a chosen date = outstanding principal + interest by the type's rule. "Ignore the interest"
   (needs loans.waive-interest and a reason) collects the principal only; the interest that would have been charged is recorded in the ledger and the audit log.
   The money is received in cash: record the date and receipt number. The loan closes and its remaining installments are marked settled.

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\LoanBulkRateController;
 use App\Http\Controllers\LoanController;
 use App\Http\Controllers\LoanDeductionController;
 use App\Http\Controllers\LoanImportController;
@@ -17,6 +18,10 @@ Route::prefix('payroll/loans')->group(function () {
     Route::post('/', [LoanController::class, 'store'])->middleware('can:loans.manage')->name('loans.store');
     Route::post('preview', [LoanController::class, 'preview'])->middleware('can:loans.manage')->name('loans.preview');
     Route::get('employees', [LoanController::class, 'employees'])->middleware('can:loans.manage')->name('loans.employees'); // employee picker of the new-loan form
+
+    // Interest-rate change for many loans at once
+    Route::get('rates', [LoanBulkRateController::class, 'index'])->middleware('can:loans.manage')->name('loans.rates.index');
+    Route::post('rates', [LoanBulkRateController::class, 'apply'])->middleware('can:loans.manage')->name('loans.rates.apply');
 
     // Loan types
     Route::get('types', [LoanTypeController::class, 'index'])->middleware('can:loans.view')->name('loan-types.index');

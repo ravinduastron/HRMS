@@ -10,6 +10,7 @@
 <x-page-header title="Loans & advances" description="Staff loans with their schedule, balance, rate history and early settlement.">
     <x-slot:actions>
         @can('loans.import')<x-button :href="route('loans.import.index')" variant="secondary">Import from Excel</x-button>@endcan
+        @can('loans.manage')<x-button :href="route('loans.rates.index')" variant="secondary">Bulk rate change</x-button>@endcan
         @can('loans.manage')<x-button :href="route('loans.create')"><x-icon name="plus" class="size-4" /> New loan</x-button>@endcan
     </x-slot:actions>
 </x-page-header>
