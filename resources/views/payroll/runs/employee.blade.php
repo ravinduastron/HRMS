@@ -57,16 +57,29 @@
                     <x-slot:head>
                         <tr><th class="px-5 py-3 font-medium">Pay item</th><th class="px-5 py-3 font-medium">Source</th><th class="px-5 py-3 font-medium">Effect</th><th class="px-5 py-3 text-right font-medium">Amount</th></tr>
                     </x-slot:head>
-                    @foreach ($res['lines'] as $l)
-                        <tr @class(['text-slate-400' => ! $l['applies']])>
-                            <td class="px-5 py-2.5"><span class="font-mono text-xs font-medium">{{ $l['code'] }}</span><span class="block text-xs text-slate-500">{{ $l['name'] }}@if (! empty($l['reason'])) · {{ $l['reason'] }}@endif</span></td>
-                            <td class="px-5 py-2.5 text-xs">{{ $l['kind'] === 'manual' ? 'Manual line' : ($l['basis'] !== 'monthly' ? ucfirst($l['basis']).' rate' : 'Calculated') }}@if (! $l['applies'])<span class="block">Not in this cycle</span>@endif</td>
-                            <td class="px-5 py-2.5 text-xs">{{ ['earning' => 'Earning', 'deduction' => 'Deduction', 'employer_contribution' => 'Employer cost', 'info' => 'Information'][$l['type']] ?? $l['type'] }}</td>
-                            <td class="px-5 py-2.5 text-right font-mono">{{ $m($l['amount']) }}</td>
-                        </tr>
+                    @php
+                        // Non Cash items are listed on their own, under their own heading
+                        [$nonCashLines, $otherLines] = collect($res['lines'])->partition(fn ($l) => $l['type'] === 'non_cash');
+                        $types = \App\Models\PayComponent::TYPES;
+                    @endphp
+                    @foreach ([['', $otherLines], ['Non Cash', $nonCashLines]] as [$heading, $block])
+                        @if ($heading !== '' && $block->isNotEmpty())
+                            <tr class="bg-slate-50"><td colspan="4" class="px-5 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600">{{ $heading }}</td></tr>
+                        @endif
+                        @foreach ($block as $l)
+                            <tr @class(['text-slate-400' => ! $l['applies']])>
+                                <td class="px-5 py-2.5"><span class="font-mono text-xs font-medium">{{ $l['code'] }}</span><span class="block text-xs text-slate-500">{{ $l['name'] }}@if (! empty($l['reason'])) · {{ $l['reason'] }}@endif</span></td>
+                                <td class="px-5 py-2.5 text-xs">{{ $l['kind'] === 'manual' ? 'Manual line' : ($l['basis'] !== 'monthly' ? ucfirst($l['basis']).' rate' : 'Calculated') }}@if (! $l['applies'])<span class="block">Not in this cycle</span>@endif</td>
+                                <td class="px-5 py-2.5 text-xs">{{ $l['type'] === 'employer_contribution' ? 'Employer cost' : ($types[$l['type']] ?? $l['type']) }}
+                                    @if (! ($l['paid'] ?? true))<span class="ml-1"><x-badge color="amber">Not Paid</x-badge></span>@endif</td>
+                                <td class="px-5 py-2.5 text-right font-mono">{{ $m($l['amount']) }}@if (($l['taxable'] ?? null) !== null)<span class="block text-xs text-slate-500">Taxable {{ $m($l['taxable']) }}</span>@endif</td>
+                            </tr>
+                        @endforeach
                     @endforeach
                     @php $st = $res['statutory']; @endphp
                     <tr class="bg-slate-50"><td colspan="3" class="px-5 py-2.5 font-medium text-slate-900">Gross pay</td><td class="px-5 py-2.5 text-right font-mono font-medium">{{ $m($res['gross']) }}</td></tr>
+                    @if ((float) ($res['non_cash'] ?? 0) > 0)<tr><td colspan="3" class="px-5 py-2.5 text-slate-600">Of which Non Cash</td><td class="px-5 py-2.5 text-right font-mono">{{ $m($res['non_cash']) }}</td></tr>@endif
+                    @if ((float) ($res['not_paid'] ?? 0) > 0)<tr><td colspan="3" class="px-5 py-2.5 text-slate-600">Not Paid benefits (not in gross or net; counted for tax only)</td><td class="px-5 py-2.5 text-right font-mono">{{ $m($res['not_paid']) }}</td></tr>@endif
                     <tr><td colspan="3" class="px-5 py-2.5 text-slate-600">Deductions (pay items and manual lines)</td><td class="px-5 py-2.5 text-right font-mono">{{ $m($res['deductions']) }}</td></tr>
                     <tr><td colspan="3" class="px-5 py-2.5 text-slate-600">{{ strtoupper($st['fund'] ?? 'EPF') }} employee{{ $st['employee_rate'] ? ' ('.$st['employee_rate'].'%'.($st['rate_source'] === 'employee' ? ', own rate' : '').')' : '' }} on {{ $m($res['bases']['fund']) }}</td><td class="px-5 py-2.5 text-right font-mono">{{ $m($st['employee_fund']) }}</td></tr>
                     <tr><td colspan="3" class="px-5 py-2.5 text-slate-600">APIT on {{ $m($res['bases']['tax_regular']) }}</td><td class="px-5 py-2.5 text-right font-mono">{{ $m($st['apit']) }}</td></tr>
@@ -115,7 +128,7 @@
     </x-card>
 
     <x-card title="Manual lines" :padding="false">
-        <p class="border-b border-slate-100 px-5 py-3 text-sm text-slate-500">A one-off earning or deduction for this run only, for example a pay cut. The component decides whether the amount is added or deducted. Bonuses (lump sums) and expense claims are not paid in the run.</p>
+        <p class="border-b border-slate-100 px-5 py-3 text-sm text-slate-500">A one-off earning, non cash item or deduction for this run only, for example a pay cut. The component decides whether the amount is added or deducted. Bonuses (lump sums) and expense claims are not paid in the run.</p>
         <x-table>
             <x-slot:head>
                 <tr><th class="px-5 py-3 font-medium">Component</th><th class="px-5 py-3 font-medium">Effect</th><th class="px-5 py-3 text-right font-medium">Amount</th><th class="px-5 py-3 font-medium">Reason</th><th class="px-5 py-3"></th></tr>
@@ -123,8 +136,8 @@
             @forelse ($lines as $l)
                 <tr>
                     <td class="px-5 py-3"><span class="font-mono text-xs font-medium text-slate-900">{{ $l->component->code }}</span><span class="block text-xs text-slate-500">{{ $l->component->name }}</span></td>
-                    <td class="px-5 py-3"><x-badge :color="$l->component->type === 'earning' ? 'green' : 'red'">{{ $l->component->type === 'earning' ? 'Added' : 'Deducted' }}</x-badge></td>
-                    <td class="px-5 py-3 text-right font-mono font-medium">{{ $m($l->amount) }}</td>
+                    <td class="px-5 py-3"><x-badge :color="in_array($l->component->type, \App\Models\PayComponent::EARNING_TYPES, true) ? 'green' : 'red'">{{ in_array($l->component->type, \App\Models\PayComponent::EARNING_TYPES, true) ? 'Added' : 'Deducted' }}</x-badge></td>
+                    <td class="px-5 py-3 text-right font-mono font-medium">{{ $m($l->amount) }}@if ($l->taxable_amount !== null)<span class="block text-xs font-normal text-slate-500">Taxable {{ $m($l->taxable_amount) }}</span>@endif</td>
                     <td class="px-5 py-3 text-slate-600">{{ $l->reason }}<span class="block text-xs text-slate-500">{{ $l->created_by_name ?? 'System' }} · {{ $l->created_at->format('d M Y H:i') }}</span></td>
                     <td class="px-5 py-3 text-right">
                         @if ($editable && $canManual)
@@ -140,10 +153,11 @@
             @endforelse
         </x-table>
         @if ($editable && $canManual)
-            <form method="POST" action="{{ route('pay-runs.employee.lines.store', [$run, $re]) }}" class="grid items-start gap-4 border-t border-slate-200 p-5 sm:grid-cols-2 lg:grid-cols-4">
+            <form method="POST" action="{{ route('pay-runs.employee.lines.store', [$run, $re]) }}" class="grid items-start gap-4 border-t border-slate-200 p-5 sm:grid-cols-2 lg:grid-cols-5">
                 @csrf
                 <x-combobox name="pay_component_id" label="Component" placeholder="Choose a component" :options="$components" />
                 <x-input name="amount" label="Amount (Rs)" :value="old('amount')" inputmode="decimal" required />
+                <x-input name="taxable_amount" label="Taxable amount (Rs)" :value="old('taxable_amount')" inputmode="decimal" hint="Optional. Taxable items only." />
                 <x-input name="reason" label="Reason" :value="old('reason')" required />
                 <div class="lg:pt-[1.625rem]"><x-button type="submit">Add line</x-button></div>
             </form>

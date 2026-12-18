@@ -2,12 +2,18 @@
 
 namespace App\Payroll;
 
+use App\Models\PayComponent;
 use App\Payroll\Statutory\ContributionCalculator;
 use App\Payroll\Statutory\DividendTax;
 use App\Payroll\Statutory\SlabTax;
 use App\Payroll\Statutory\TaxBase;
 
 /**
+ * A fixed taxable amount replaces the component's taxable percentage. It follows the same daily / hourly / proration rule as the
+ * amount it belongs to; one typed for the period (pay input, manual line) is used as typed and wins over the salary's.
+ * "Not Paid" components (payment_timing not_paid) are left out of gross, deductions, net and the EPF / MSPS / ETF bases:
+ * they count only for tax. Type "non_cash" is calculated like an earning.
+ *
  * Calculates ONE employee's pay for a pay run. Plain arrays in, plain arrays out: no database, no framework.
  * The caller (PayRunCalculationService) loads everything and passes it in; nothing here reads attendance or leave.
  *
@@ -15,11 +21,12 @@ use App\Payroll\Statutory\TaxBase;
  *  period      from, to, days, month_days, cycle_no, cycles, statutory_applies, tax_year_start
  *  employee    no, name, fund (epf|msps), joined, last, exempt (bool), max_hours (?string)
  *  employed_days (int), days_to_pay (?string), hours_to_pay (?string)
- *  lines       component id => [amount => ?string, basis => monthly|daily|hourly]   (salary in force at the period end)
+ *  lines       component id => [amount => ?string, basis => monthly|daily|hourly, taxable => ?string]   (salary in force at the period end)
  *  additions   component id => true          (added for this period only)
  *  inputs      component id => amount        (pay inputs of the period)
+ *  input_taxable component id => amount      (fixed taxable amounts entered with them; optional)
  *  system_amounts component id => amount     (loans, hire purchases: already filtered to this cycle)
- *  manual_vars name => value;  manual_lines [[component_id, amount, reason]]
+ *  manual_vars name => value;  manual_lines [[component_id, amount, reason, taxable => ?string]]
  *  components  component id => [code, name, type, active, def (?array), v (?array), group, order]
  *  rates (?array), tax_slabs (?array), dividend_slabs (?array), own_rate (?string), rounding [dp, mode]
  *
@@ -121,6 +128,7 @@ final class PayRunCalculator
 
         // ---- amount of every leaf component ----
         $warnedWorking = [];
+        $taxable = []; // code => fixed taxable amount (only where there is one)
         foreach ($byCode as $code => $cid) {
             $m = $members[$cid];
             $v = $comps[$cid]['v'];
@@ -169,6 +177,27 @@ final class PayRunCalculator
                     $values[$code] = $amt;
                 }
             }
+
+            // ---- fixed taxable amount, if one was entered ----
+            if (! $v['tax'] || ! in_array($method, ['fixed', 'variable', 'input'], true)) {
+                continue;
+            }
+            $entered = isset($in['inputs'][$cid]) && $method !== 'fixed';
+            $t = $entered ? ($in['input_taxable'][$cid] ?? null) : null;
+            if ($t === null && $method !== 'input' && ($m['taxable'] ?? null) !== null) {
+                $t = Decimal::make($m['taxable']);
+                $basis = $m['basis'] ?? 'monthly';
+                if ($basis === 'daily') {
+                    $t = Decimal::mul($t, $days);
+                } elseif ($basis === 'hourly') {
+                    $t = Decimal::mul($t, $paidHours);
+                } elseif ($v['proration'] === 'calendar_days' && Decimal::cmp($days, (string) $periodDays) !== 0) {
+                    $t = Decimal::div(Decimal::mul($t, $days), (string) $periodDays);
+                }
+            }
+            if ($t !== null) {
+                $taxable[$code] = Decimal::round(Decimal::make($t), (int) ($defs[$code]['rounding_dp'] ?? 2), $defs[$code]['rounding_mode'] ?? 'half_up');
+            }
         }
 
         // ---- formulas, in dependency order ----
@@ -182,7 +211,7 @@ final class PayRunCalculator
 
         // ---- lines and totals ----
         $lines = [];
-        $gross = $ded = $employerCost = '0';
+        $gross = $ded = $employerCost = $nonCash = $notPaid = '0';
         $baseLines = [];
         foreach ($calc['order'] as $code) {
             $r = $calc['results'][$code];
@@ -191,31 +220,41 @@ final class PayRunCalculator
             $v = $c['v'];
             $applies = $defs[$code]['method'] === 'system' || self::cycleApplies($v['pay_cycle_rule'], (int) $p['cycle_no'], (int) $p['cycles']);
 
+            $paid = $v['payment_timing'] !== 'not_paid';
+            $fixedTaxable = $taxable[$code] ?? null;
+            if ($applies && $fixedTaxable !== null && Decimal::cmp($fixedTaxable, $r['value']) > 0) {
+                $warn[] = "The taxable amount of {$code} is more than its amount. Check it.";
+            }
+
             $lines[] = [
-                'kind' => 'component', 'id' => $cid, 'code' => $code, 'name' => $c['name'], 'type' => $c['type'], 'method' => $r['method'],
+                'paid' => $paid, 'taxable' => $fixedTaxable, 'kind' => 'component', 'id' => $cid, 'code' => $code, 'name' => $c['name'], 'type' => $c['type'], 'method' => $r['method'],
                 'group' => $c['group'], 'order' => $c['order'], 'basis' => $members[$cid]['basis'] ?? 'monthly', 'amount' => $r['value'], 'applies' => $applies,
             ];
             if (! $applies) {
                 continue;
             }
-            [$gross, $ded, $employerCost] = self::tally($c['type'], $r['value'], $gross, $ded, $employerCost);
-            if (in_array($c['type'], ['earning', 'deduction'], true)) {
-                $baseLines[] = self::baseLine($c['type'], $r['value'], $v);
+            [$gross, $ded, $employerCost] = self::tally($c['type'], $r['value'], $paid, $gross, $ded, $employerCost);
+            [$nonCash, $notPaid] = self::separately($c['type'], $r['value'], $paid, $nonCash, $notPaid);
+            if (in_array($c['type'], PayComponent::PAY_TYPES, true)) {
+                $baseLines[] = self::baseLine($c['type'], $r['value'], $v, $fixedTaxable);
             }
         }
 
         foreach ($in['manual_lines'] as $ml) {
             $c = $comps[$ml['component_id']] ?? null;
-            if (! $c || $c['v'] === null || ! in_array($c['type'], ['earning', 'deduction'], true)) {
-                $err[] = 'A manual line uses a pay component that is not an earning or deduction in force at the end of the period.';
+            if (! $c || $c['v'] === null || ! in_array($c['type'], PayComponent::PAY_TYPES, true)) {
+                $err[] = 'A manual line uses a pay component that is not an earning, non cash item or deduction in force at the end of the period.';
                 continue;
             }
+            $paid = $c['v']['payment_timing'] !== 'not_paid';
+            $fixedTaxable = $c['v']['tax'] && ($ml['taxable'] ?? null) !== null ? $round(Decimal::make($ml['taxable'])) : null;
             $lines[] = [
-                'kind' => 'manual', 'id' => $ml['component_id'], 'code' => $c['code'], 'name' => $c['name'], 'type' => $c['type'], 'method' => 'manual',
+                'paid' => $paid, 'taxable' => $fixedTaxable, 'kind' => 'manual', 'id' => $ml['component_id'], 'code' => $c['code'], 'name' => $c['name'], 'type' => $c['type'], 'method' => 'manual',
                 'group' => $c['group'], 'order' => $c['order'], 'basis' => 'monthly', 'amount' => $round(Decimal::make($ml['amount'])), 'applies' => true, 'reason' => $ml['reason'] ?? null,
             ];
-            [$gross, $ded, $employerCost] = self::tally($c['type'], $ml['amount'], $gross, $ded, $employerCost);
-            $baseLines[] = self::baseLine($c['type'], $ml['amount'], $c['v']);
+            [$gross, $ded, $employerCost] = self::tally($c['type'], $ml['amount'], $paid, $gross, $ded, $employerCost);
+            [$nonCash, $notPaid] = self::separately($c['type'], $ml['amount'], $paid, $nonCash, $notPaid);
+            $baseLines[] = self::baseLine($c['type'], $ml['amount'], $c['v'], $fixedTaxable);
         }
 
         usort($lines, fn ($a, $b) => [$a['group']['order'] ?? 999, $a['order'], $a['code'], $a['kind']] <=> [$b['group']['order'] ?? 999, $b['order'], $b['code'], $b['kind']]);
@@ -237,7 +276,7 @@ final class PayRunCalculator
         $zero = $round('0'); // unused statutory amounts print as 0.00, like the others
         $epfEmployee = $employerFund = $etf = $apit = $dividendTax = $zero;
         $contribution = null;
-        $taxLines = array_map(fn ($l) => ['amount' => $l['amount'], 'taxable' => $l['tax'], 'treatment' => $l['treatment'], 'percentage' => $l['percentage'], 'sign' => $l['sign']], $baseLines);
+        $taxLines = array_map(fn ($l) => ['amount' => $l['amount'], 'taxable' => $l['tax'], 'treatment' => $l['treatment'], 'percentage' => $l['percentage'], 'taxable_amount' => $l['taxable_amount'], 'sign' => $l['sign']], $baseLines);
         $regularBase = TaxBase::split($taxLines, $dp, $mode)['regular'];
         $dividendBase = TaxBase::dividend($taxLines, $dp, $mode);
 
@@ -294,6 +333,8 @@ final class PayRunCalculator
             'variables' => array_intersect_key($values, array_flip(SystemVariables::names())),
             'lines' => $lines,
             'gross' => $gross, 'deductions' => $ded,
+            'non_cash' => $round($nonCash), // paid Non Cash items; already part of gross
+            'not_paid' => $round($notPaid), // Not Paid earnings and Non Cash items; NOT part of gross or net
             'bases' => ['fund' => $round($fundBase), 'etf' => $round($etfBase), 'tax_regular' => $regularBase, 'dividend' => $dividendBase],
             'statutory' => [
                 'applies' => (bool) $p['statutory_applies'], 'fund' => $fund,
@@ -308,21 +349,40 @@ final class PayRunCalculator
     }
 
     /** @return array{0: string, 1: string, 2: string} gross, deductions, employer cost */
-    private static function tally(string $type, string $amount, string $gross, string $ded, string $employer): array
+    private static function tally(string $type, string $amount, bool $paid, string $gross, string $ded, string $employer): array
     {
+        if (! $paid && in_array($type, PayComponent::PAY_TYPES, true)) {
+            return [$gross, $ded, $employer];
+        }
+
         return match ($type) {
-            'earning' => [Decimal::add($gross, $amount), $ded, $employer],
+            'earning', 'non_cash' => [Decimal::add($gross, $amount), $ded, $employer],
             'deduction' => [$gross, Decimal::add($ded, $amount), $employer],
             'employer_contribution' => [$gross, $ded, Decimal::add($employer, $amount)],
             default => [$gross, $ded, $employer],
         };
     }
 
-    private static function baseLine(string $type, string $amount, array $v): array
+    /** @return array{0: string, 1: string} totals shown on their own: paid Non Cash, and Not Paid earnings / Non Cash */
+    private static function separately(string $type, string $amount, bool $paid, string $nonCash, string $notPaid): array
     {
+        if (! in_array($type, PayComponent::EARNING_TYPES, true)) {
+            return [$nonCash, $notPaid];
+        }
+        if (! $paid) {
+            return [$nonCash, Decimal::add($notPaid, $amount)];
+        }
+
+        return [$type === 'non_cash' ? Decimal::add($nonCash, $amount) : $nonCash, $notPaid];
+    }
+
+    private static function baseLine(string $type, string $amount, array $v, ?string $taxableAmount = null): array
+    {
+        $paid = $v['payment_timing'] !== 'not_paid';
+
         return [
-            'amount' => $amount, 'sign' => $type === 'earning' ? 1 : -1,
-            'epf' => (bool) $v['epf'], 'msps' => (bool) $v['msps'], 'etf' => (bool) $v['etf'], 'tax' => (bool) $v['tax'],
+            'amount' => $amount, 'sign' => in_array($type, PayComponent::EARNING_TYPES, true) ? 1 : -1, 'taxable_amount' => $taxableAmount,
+            'epf' => $paid && $v['epf'], 'msps' => $paid && $v['msps'], 'etf' => $paid && $v['etf'], 'tax' => (bool) $v['tax'],
             'treatment' => $v['tax_treatment'], 'percentage' => $v['taxable_percentage'],
         ];
     }

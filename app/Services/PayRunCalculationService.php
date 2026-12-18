@@ -74,6 +74,7 @@ class PayRunCalculationService
             $components = $this->components($end);
             $salary = $this->salary($ids, $end);
             $inputs = $this->inputs->amountsForRun($period, $ids);
+            $inputTaxable = $this->inputs->taxableForRun($period, $ids);
             $additions = [];
             PayInputAddition::withoutGlobalScopes()->where('pay_period_id', $period->id)->whereIn('employee_id', $ids)->get(['employee_id', 'pay_component_id'])
                 ->each(function ($a) use (&$additions) {
@@ -171,9 +172,9 @@ class PayRunCalculationService
                     'employed_days' => PayRunDays::employed($from, $to, $e->date_joined?->toDateString(), $e->last_working_date?->toDateString()),
                     'days_to_pay' => $row->days_to_pay !== null ? (string) $row->days_to_pay : null,
                     'hours_to_pay' => $row->hours_to_pay !== null ? (string) $row->hours_to_pay : null,
-                    'lines' => $sal['lines'], 'additions' => $additions[$eid] ?? [], 'inputs' => $inputs[$eid] ?? [], 'system_amounts' => $sys,
+                    'lines' => $sal['lines'], 'additions' => $additions[$eid] ?? [], 'inputs' => $inputs[$eid] ?? [], 'input_taxable' => $inputTaxable[$eid] ?? [], 'system_amounts' => $sys,
                     'manual_vars' => ($vars[$row->id] ?? collect())->mapWithKeys(fn ($v) => [$v->name => (string) $v->value])->all(),
-                    'manual_lines' => ($manual[$row->id] ?? collect())->map(fn ($l) => ['component_id' => $l->pay_component_id, 'amount' => (string) $l->amount, 'reason' => $l->reason])->all(),
+                    'manual_lines' => ($manual[$row->id] ?? collect())->map(fn ($l) => ['component_id' => $l->pay_component_id, 'amount' => (string) $l->amount, 'reason' => $l->reason, 'taxable' => $l->taxable_amount !== null ? (string) $l->taxable_amount : null])->all(),
                     'components' => $components, 'rates' => $rates?->rates(), 'tax_slabs' => $table1?->toSlabs(), 'dividend_slabs' => $dividend?->toSlabs(),
                     'own_rate' => $own[$eid] ?? null, 'rounding' => StatutoryService::rounding(),
                 ]);
@@ -348,9 +349,9 @@ class PayRunCalculationService
                 $out[$v->employee_id] = ['max_hours' => $v->max_hours !== null ? (string) $v->max_hours : null, 'exempt' => (bool) $v->statutory_exempt, 'lines' => []];
             }
             foreach ($owner->keys()->chunk(500) as $vids) {
-                EmployeeSalaryLine::whereIn('employee_salary_version_id', $vids->all())->get(['employee_salary_version_id', 'pay_component_id', 'amount', 'rate_basis'])
+                EmployeeSalaryLine::whereIn('employee_salary_version_id', $vids->all())->get(['employee_salary_version_id', 'pay_component_id', 'amount', 'taxable_amount', 'rate_basis'])
                     ->each(function ($l) use ($owner, &$out) {
-                        $out[$owner[$l->employee_salary_version_id]]['lines'][$l->pay_component_id] = ['amount' => $l->amount !== null ? (string) $l->amount : null, 'basis' => $l->rate_basis ?: 'monthly'];
+                        $out[$owner[$l->employee_salary_version_id]]['lines'][$l->pay_component_id] = ['amount' => $l->amount !== null ? (string) $l->amount : null, 'basis' => $l->rate_basis ?: 'monthly', 'taxable' => $l->taxable_amount !== null ? (string) $l->taxable_amount : null];
                     });
             }
         }

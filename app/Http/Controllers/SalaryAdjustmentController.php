@@ -57,7 +57,7 @@ class SalaryAdjustmentController extends Controller
 
             $cfg = [
                 'rows' => $rows->all(),
-                'components' => $components->map(fn ($c) => ['id' => (string) $c->id, 'code' => $c->code, 'name' => $c->name])->values()->all(),
+                'components' => $components->map(fn ($c) => ['id' => (string) $c->id, 'code' => $c->code, 'name' => $c->name, 'taxable' => $c->allowsTaxableAmount()])->values()->all(),
                 'layout' => old('layout') === 'each' ? 'each' : 'same',
                 'mode' => array_key_exists((string) old('mode'), SalaryAdjustment::MODES) ? old('mode') : 'amount',
                 // current amounts are fetched on demand (audited) and only for users who may show salary amounts
@@ -81,16 +81,17 @@ class SalaryAdjustmentController extends Controller
             'mode' => ['required', Rule::in(array_keys(SalaryAdjustment::MODES))],
         ];
         $rules += $each
-            ? ['cells_json' => ['required', 'string', 'max:3000000']]
+            ? ['cells_json' => ['nullable', 'string', 'max:3000000'], 'taxable_cells_json' => ['nullable', 'string', 'max:3000000']]
             : [
-                'value' => ['required', 'string', 'max:20'],
+                'value' => ['nullable', 'required_without:taxable_value', 'string', 'max:20'],
+                'taxable_value' => ['nullable', 'string', 'max:20'],
                 'component_ids' => ['required', 'array', 'min:1', 'max:50'], 'component_ids.*' => ['integer'],
                 'employee_ids' => ['required', 'array', 'min:1', 'max:2000'], 'employee_ids.*' => ['integer'],
             ];
 
         $d = $request->validate($rules, [
             'scheme.in' => 'You can only use schemes that are allocated to you.', 'employee_ids.required' => 'Choose at least one employee.',
-            'component_ids.required' => 'Choose at least one component.', 'cells_json.required' => 'Enter a value for at least one employee.',
+            'component_ids.required' => 'Choose at least one component.', 'value.required_without' => 'Enter a value or a taxable value.',
         ]);
         $scheme = Scheme::findOrFail($d['scheme']);
 
@@ -105,8 +106,13 @@ class SalaryAdjustmentController extends Controller
     /** One mode and value for every chosen employee and component. */
     private function entriesFromSameValue(array $d, Scheme $scheme): array
     {
-        if (SalaryAdjustment::value($d['mode'], $d['value']) === null) {
+        $value = (string) ($d['value'] ?? '');
+        $taxable = (string) ($d['taxable_value'] ?? '');
+        if ($value !== '' && SalaryAdjustment::value($d['mode'], $value) === null) {
             throw ValidationException::withMessages(['value' => SalaryAdjustment::valueHelp($d['mode'])]);
+        }
+        if ($taxable !== '' && SalaryAdjustment::value($d['mode'], $taxable) === null) {
+            throw ValidationException::withMessages(['taxable_value' => SalaryAdjustment::valueHelp($d['mode'])]);
         }
 
         $compIds = array_values(array_unique(array_map('intval', $d['component_ids'])));
@@ -124,39 +130,49 @@ class SalaryAdjustmentController extends Controller
         $entries = [];
         foreach ($employees as $e) {
             foreach ($components as $c) {
-                $entries[] = ['row' => null, 'employee_no' => $e->employee_no, 'component' => $c->code, 'mode_raw' => $d['mode'], 'value_raw' => $d['value']];
+                // the taxable value goes only to the components that take one
+                $t = $taxable !== '' && $c->allowsTaxableAmount() ? $taxable : '';
+                if ($value === '' && $t === '') {
+                    continue;
+                }
+                $entries[] = ['row' => null, 'employee_no' => $e->employee_no, 'component' => $c->code, 'mode_raw' => $d['mode'], 'value_raw' => $value]
+                    + ($t !== '' ? ['taxable_raw' => $t] : []);
             }
         }
 
         return $entries;
     }
 
-    /** One mode for the screen, a value of its own for each employee and component. A blank cell is not sent. */
+    /** One mode for the screen, a value (and a taxable value) of its own for each employee and component. A blank cell is not sent. */
     private function entriesFromCells(array $d, Scheme $scheme): array
     {
-        $cells = json_decode($d['cells_json'], true);
-        if (! is_array($cells)) {
-            throw ValidationException::withMessages(['cells_json' => 'The values could not be read. Reload the page and try again.']);
-        }
-
-        $pairs = [];
+        $pairs = []; // "employee|component" => [employee, component, value, taxable value]
         $empIds = $compIds = [];
-        foreach ($cells as $emp => $comps) {
-            if (! is_array($comps)) {
-                continue;
+        foreach (['cells_json' => 2, 'taxable_cells_json' => 3] as $field => $slot) {
+            $cells = json_decode((string) ($d[$field] ?? '') ?: '{}', true);
+            if (! is_array($cells)) {
+                throw ValidationException::withMessages(['cells_json' => 'The values could not be read. Reload the page and try again.']);
             }
-            foreach ($comps as $comp => $v) {
-                if (! is_scalar($v) || trim((string) $v) === '') {
+            foreach ($cells as $emp => $comps) {
+                if (! is_array($comps)) {
                     continue;
                 }
-                $pairs[] = [(int) $emp, (int) $comp, trim((string) $v)];
-                $empIds[(int) $emp] = true;
-                $compIds[(int) $comp] = true;
+                foreach ($comps as $comp => $v) {
+                    if (! is_scalar($v) || trim((string) $v) === '') {
+                        continue;
+                    }
+                    $key = (int) $emp.'|'.(int) $comp;
+                    $pairs[$key] ??= [(int) $emp, (int) $comp, '', ''];
+                    $pairs[$key][$slot] = trim((string) $v);
+                    $empIds[(int) $emp] = true;
+                    $compIds[(int) $comp] = true;
+                }
             }
         }
         if (! $pairs) {
             throw ValidationException::withMessages(['cells_json' => 'Enter a value for at least one employee.']);
         }
+        $pairs = array_values($pairs);
 
         $employees = Employee::query()->payrollEligible()->where('scheme_id', $scheme->id)->whereIn('id', array_keys($empIds))->get()->keyBy('id'); // the scheme scope applies
         if ($employees->count() !== count($empIds)) {
@@ -171,7 +187,7 @@ class SalaryAdjustmentController extends Controller
 
         return array_map(fn ($p) => [
             'row' => null, 'employee_no' => $employees[$p[0]]->employee_no, 'component' => $components[$p[1]]->code, 'mode_raw' => $d['mode'], 'value_raw' => $p[2],
-        ], $pairs);
+        ] + ($p[3] !== '' ? ['taxable_raw' => $p[3]] : []), $pairs);
     }
 
     /** Current amounts of the scheme on a date, on demand, always logged. Only for users who may show salary amounts. */
@@ -182,11 +198,14 @@ class SalaryAdjustmentController extends Controller
         $date = Carbon::parse($d['date'])->startOfDay();
 
         $ids = Employee::query()->payrollEligible()->where('scheme_id', $scheme->id)->pluck('id')->all();
-        $out = [];
+        $out = $taxable = [];
         foreach ($this->service->salaryAt($ids, $date) as $empId => $s) {
             foreach ($s['lines'] as $cid => $l) {
                 if ($l['amount'] !== null) {
                     $out[$empId][$cid] = $l['amount'];
+                }
+                if ($l['taxable'] !== null) {
+                    $taxable[$empId][$cid] = $l['taxable'];
                 }
             }
         }
@@ -194,7 +213,7 @@ class SalaryAdjustmentController extends Controller
         Audit::log('salary_adjustment.current_viewed', $scheme, "Current salary amounts viewed while preparing an adjustment for {$scheme->name}",
             context: ['scheme_id' => $scheme->id, 'as_at' => $date->toDateString(), 'employees' => count($out)]);
 
-        return response()->json(['amounts' => (object) $out, 'seconds' => (int) config('salary.reveal_seconds')])->header('Cache-Control', 'no-store');
+        return response()->json(['amounts' => (object) $out, 'taxable' => (object) $taxable, 'seconds' => (int) config('salary.reveal_seconds')])->header('Cache-Control', 'no-store');
     }
 
     /* ------------------------------ Excel ------------------------------ */
@@ -261,7 +280,8 @@ class SalaryAdjustmentController extends Controller
         Audit::log('salary_adjustment.revealed', $batch, "Salary adjustment #{$batch->id} amounts viewed", context: ['batch_id' => $batch->id, 'rows' => $rows->count(), 'scheme_id' => $batch->scheme_id]);
 
         return response()->json([
-            'rows' => $rows->mapWithKeys(fn ($r) => [$r->id => ['value' => $r->data['value'] ?? null, 'current' => $r->data['current'] ?? null, 'new' => $r->data['new'] ?? null]]),
+            'rows' => $rows->mapWithKeys(fn ($r) => [$r->id => ['value' => $r->data['value'] ?? null, 'current' => $r->data['current'] ?? null, 'new' => $r->data['new'] ?? null,
+                'taxable_value' => $r->data['taxable_value'] ?? null, 'current_taxable' => $r->data['current_taxable'] ?? null, 'new_taxable' => $r->data['new_taxable'] ?? null]]),
             'seconds' => (int) config('salary.reveal_seconds'),
         ])->header('Cache-Control', 'no-store');
     }

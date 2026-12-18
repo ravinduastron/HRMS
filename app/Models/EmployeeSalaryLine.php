@@ -13,7 +13,7 @@ class EmployeeSalaryLine extends Model
 
     protected function casts(): array
     {
-        return ['amount' => 'encrypted'];
+        return ['amount' => 'encrypted', 'taxable_amount' => 'encrypted'];
     }
 
     protected static function booted(): void

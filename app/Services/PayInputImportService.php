@@ -44,17 +44,27 @@ class PayInputImportService
         $map = $this->inputs->salaryMap($period, $employees->pluck('id')->all());
         $employees = $employees->filter(fn ($e) => $components->contains(fn ($c) => isset($map[$e->id][$c->id])))->values(); // only people who have at least one of them
         $current = PayInput::whereIn('pay_period_id', [$period->id])->whereIn('employee_id', $employees->pluck('id'))->get()->groupBy('employee_id')
-            ->map(fn ($g) => $g->pluck('amount', 'pay_component_id'));
+            ->map(fn ($g) => $g->keyBy('pay_component_id'));
+        // taxable components get a second column, "CODE TAXABLE", next to the amount
+        $withTaxable = $components->filter(fn ($c) => $c->allowsTaxableAmount($period->period_end))->pluck('id')->flip();
 
-        $header = array_merge([['Employee No', XlsxWriter::STYLE_HEADER], ['Name', XlsxWriter::STYLE_HEADER]],
-            $components->map(fn ($c) => [$c->code, XlsxWriter::STYLE_HEADER])->all());
+        $header = [['Employee No', XlsxWriter::STYLE_HEADER], ['Name', XlsxWriter::STYLE_HEADER]];
+        foreach ($components as $c) {
+            $header[] = [$c->code, XlsxWriter::STYLE_HEADER];
+            if (isset($withTaxable[$c->id])) {
+                $header[] = [$c->code.' TAXABLE', XlsxWriter::STYLE_HEADER];
+            }
+        }
         $rows = [$header];
         foreach ($employees as $e) {
             $row = [$e->employee_no, $e->display_name ?? $e->full_name];
             foreach ($components as $c) {
                 $has = isset($map[$e->id][$c->id]);
-                $v = $current[$e->id][$c->id] ?? null;
-                $row[] = $has && $v !== null ? (float) Decimal::round((string) $v, 2) : null; // existing values are filled in so they can be edited
+                $input = $current[$e->id][$c->id] ?? null;
+                $row[] = $has && $input !== null ? (float) Decimal::round((string) $input->amount, 2) : null; // existing values are filled in so they can be edited
+                if (isset($withTaxable[$c->id])) {
+                    $row[] = $has && $input?->taxable_amount !== null ? (float) Decimal::round((string) $input->taxable_amount, 2) : null;
+                }
             }
             $rows[] = $row;
         }
@@ -65,6 +75,7 @@ class PayInputImportService
             [''],
             ['One row per employee, one column per component. Do not rename or add columns, and do not change the Employee No.'],
             ['An amount replaces the value now in force for that employee and component (the old value is kept in the history). Existing values are already filled in.'],
+            ['A "CODE TAXABLE" column holds a fixed taxable amount for that component. Leave it empty to keep what is there (none = the component default or percentage).'],
             ['An EMPTY cell changes nothing. To remove a value use the screen (Pay inputs > Remove).'],
             ['Amounts are numbers with up to 2 decimals, zero or more. Only employees who have the component on their salary are in the sheet.'],
             ['This file belongs to this pay period only: uploading it for another period is refused. Keep the "Info" sheet.'],
@@ -73,7 +84,7 @@ class PayInputImportService
 
         return (new XlsxWriter)
             ->addSheet('Instructions', $help, ['widths' => [1 => 140]])
-            ->addSheet('Inputs', $rows, ['widths' => [1 => 14, 2 => 32] + array_combine(range(3, 2 + $components->count()), array_fill(0, $components->count(), 18)), 'textColumns' => [1], 'freezeHeader' => true])
+            ->addSheet('Inputs', $rows, ['widths' => [1 => 14, 2 => 32] + array_combine(range(3, count($header)), array_fill(0, count($header) - 2, 18)), 'textColumns' => [1], 'freezeHeader' => true])
             ->addSheet('Info', $info, ['widths' => [1 => 16, 2 => 30]])
             ->toBinary();
     }
@@ -110,7 +121,8 @@ class PayInputImportService
         }
 
         $components = $this->inputs->components()->keyBy(fn ($c) => strtoupper($c->code));
-        $sheetData = PayInputSheet::parse($rows, $components->keys()->all());
+        $sheetData = PayInputSheet::parse($rows, $components->keys()->all(),
+            $components->filter(fn ($c) => $c->allowsTaxableAmount($period->period_end))->map(fn ($c) => strtoupper($c->code))->values()->all());
         if ($sheetData['employee_col'] === null) {
             throw ValidationException::withMessages(['file' => 'The "Employee No" column is missing. Download the template again.']);
         }
@@ -163,7 +175,7 @@ class PayInputImportService
         return [
             'employees' => $found->keyBy(fn ($e) => mb_strtolower($e->employee_no)), 'byDigits' => $byDigits,
             'salary' => $this->inputs->salaryMap($period, $found->pluck('id')->all()),
-            'existing' => PayInput::where('pay_period_id', $period->id)->whereIn('employee_id', $found->pluck('id'))->get()->mapWithKeys(fn ($i) => [$i->employee_id.'|'.$i->pay_component_id => $i->amount]),
+            'existing' => PayInput::where('pay_period_id', $period->id)->whereIn('employee_id', $found->pluck('id'))->get()->mapWithKeys(fn ($i) => [$i->employee_id.'|'.$i->pay_component_id => ['amount' => $i->amount, 'taxable' => $i->taxable_amount]]),
         ];
     }
 
@@ -202,17 +214,27 @@ class PayInputImportService
             $seen[$key] = true;
         }
 
-        $amount = PayInputSheet::amount($entry['raw']);
+        $existing = $employee ? ($ctx['existing'][$employee->id.'|'.$component->id] ?? null) : null;
+        // an empty amount with a filled taxable cell keeps the amount now in force
+        $amount = $entry['raw'] === '' && $existing ? Decimal::round((string) $existing['amount'], 2) : PayInputSheet::amount($entry['raw']);
+        $taxable = null;
+        if (isset($entry['taxable'])) {
+            $taxable = PayInputSheet::amount($entry['taxable']);
+            if ($taxable === null) {
+                $errors[] = 'The taxable amount must be a number with up to 2 decimals (zero or more).';
+            }
+        }
         if ($amount === null) {
-            $errors[] = 'The amount must be a number with up to 2 decimals (zero or more).';
-        } elseif ($employee && isset($ctx['existing'][$employee->id.'|'.$component->id])) {
-            $now = $ctx['existing'][$employee->id.'|'.$component->id];
-            $warnings[] = Decimal::cmp((string) $now, $amount) === 0 ? 'Same as the value already in force: nothing will change.' : 'Replaces the value now in force (the old value stays in the history).';
+            $errors[] = $entry['raw'] === '' ? 'Enter the amount as well as the taxable amount.' : 'The amount must be a number with up to 2 decimals (zero or more).';
+        } elseif ($existing) {
+            $sameTaxable = $taxable === null || ($existing['taxable'] !== null && Decimal::cmp((string) $existing['taxable'], $taxable) === 0);
+            $warnings[] = Decimal::cmp((string) $existing['amount'], $amount) === 0 && $sameTaxable
+                ? 'Same as the value already in force: nothing will change.' : 'Replaces the value now in force (the old value stays in the history).';
         }
 
         $data = [
             'employee_id' => $employee?->id, 'employee_no' => $no, 'employee_name' => $employee ? ($employee->display_name ?? $employee->full_name) : null,
-            'component_id' => $component->id, 'component_code' => $component->code, 'amount' => $amount,
+            'component_id' => $component->id, 'component_code' => $component->code, 'amount' => $amount, 'taxable' => $taxable,
         ];
 
         return [$data, array_values(array_unique($errors)), $warnings];
@@ -242,7 +264,7 @@ class PayInputImportService
                 $d = $row->data;
                 $employee = Employee::withoutGlobalScopes()->findOrFail($d['employee_id']);
                 $component = PayComponent::findOrFail($d['component_id']);
-                $result = $this->inputs->save($period, $employee, $component, (string) $d['amount'], 'import', $batch->id, $by, $map, true); // checks everything again
+                $result = $this->inputs->save($period, $employee, $component, (string) $d['amount'], 'import', $batch->id, $by, $map, true, $d['taxable'] ?? false); // checks everything again
                 $result === 'unchanged' ? $unchanged++ : $applied++;
                 $row->update(['status' => 'applied']);
             }
@@ -287,13 +309,15 @@ class PayInputImportService
             foreach ($entries as $h) {
                 $input = PayInput::withoutGlobalScopes()->where('pay_period_id', $h->pay_period_id)->where('employee_id', $h->employee_id)->where('pay_component_id', $h->pay_component_id)->lockForUpdate()->firstOrFail();
                 $now = Decimal::round((string) $input->amount, 2);
+                $nowTaxable = $input->taxable_amount !== null ? Decimal::round((string) $input->taxable_amount, 2) : null;
                 if ($h->old_amount === null) {
                     $input->delete();
-                    $this->inputs->history($h->pay_period_id, $h->employee_id, $h->pay_component_id, 'reversed', $now, null, 'import', $batch->id, $by);
+                    $this->inputs->history($h->pay_period_id, $h->employee_id, $h->pay_component_id, 'reversed', $now, null, 'import', $batch->id, $by, $nowTaxable);
                 } else {
                     $old = Decimal::round((string) $h->old_amount, 2);
-                    $input->forceFill(['amount' => $old, 'source' => 'restored', 'import_batch_id' => null, 'entered_by' => $by->id, 'entered_by_name' => $by->name])->save();
-                    $this->inputs->history($h->pay_period_id, $h->employee_id, $h->pay_component_id, 'reversed', $now, $old, 'restored', $batch->id, $by);
+                    $oldTaxable = $h->old_taxable_amount !== null ? Decimal::round((string) $h->old_taxable_amount, 2) : null;
+                    $input->forceFill(['amount' => $old, 'taxable_amount' => $oldTaxable, 'source' => 'restored', 'import_batch_id' => null, 'entered_by' => $by->id, 'entered_by_name' => $by->name])->save();
+                    $this->inputs->history($h->pay_period_id, $h->employee_id, $h->pay_component_id, 'reversed', $now, $old, 'restored', $batch->id, $by, $nowTaxable, $oldTaxable);
                 }
             }
 

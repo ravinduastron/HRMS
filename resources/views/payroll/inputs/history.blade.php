@@ -36,8 +36,8 @@
                         <td class="px-5 py-3 font-mono text-xs">{{ $h->component->code }}</td>
                         <td class="px-5 py-3"><x-badge :color="$color[$h->action] ?? 'slate'">{{ $label[$h->action] ?? $h->action }}</x-badge>
                             <span class="block text-xs text-slate-500">{{ $source[$h->source] ?? $h->source }}@if ($h->import_batch_id) · upload #{{ $h->import_batch_id }}@endif</span></td>
-                        <td class="px-5 py-3 text-right font-mono">{{ $m($h->old_amount) }}</td>
-                        <td class="px-5 py-3 text-right font-mono font-medium">{{ $m($h->new_amount) }}</td>
+                        <td class="px-5 py-3 text-right font-mono">{{ $m($h->old_amount) }}@if ($h->old_taxable_amount !== null)<span class="block text-xs text-slate-500">Taxable {{ $m($h->old_taxable_amount) }}</span>@endif</td>
+                        <td class="px-5 py-3 text-right font-mono font-medium">{{ $m($h->new_amount) }}@if ($h->new_taxable_amount !== null)<span class="block text-xs font-normal text-slate-500">Taxable {{ $m($h->new_taxable_amount) }}</span>@endif</td>
                         <td class="px-5 py-3 text-slate-500">{{ $h->created_by_name ?? 'System' }}</td>
                     </tr>
                 @empty

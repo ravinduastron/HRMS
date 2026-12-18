@@ -43,11 +43,12 @@ class EmployeeSalaryController extends Controller
             $data = $request->validate($this->common() + [
                 'pay_component_id' => ['required', 'integer', 'exists:pay_components,id'],
                 'amount' => ['nullable', ...self::AMOUNT],
+                'taxable_amount' => ['nullable', ...self::AMOUNT],
                 'rate_basis' => self::BASIS,
             ]);
             $component = PayComponent::findOrFail($data['pay_component_id']);
             $date = Carbon::parse($data['effective_from']);
-            $this->salary->addComponent($employee, $component, $data['amount'] ?? null, $data['rate_basis'] ?? null, $date, $data['change_note'], $request->user());
+            $this->salary->addComponent($employee, $component, $data['amount'] ?? null, $data['rate_basis'] ?? null, $date, $data['change_note'], $request->user(), $data['taxable_amount'] ?? null);
 
             return $this->done($employee, $date, "{$component->code} added.");
         });
@@ -56,9 +57,12 @@ class EmployeeSalaryController extends Controller
     public function updateAmount(Request $request, Employee $employee, PayComponent $component): RedirectResponse
     {
         return $this->run($employee, function () use ($request, $employee, $component) {
-            $data = $request->validate($this->common() + ['amount' => [$this->salary->isVariable($component) ? 'nullable' : 'required', ...self::AMOUNT], 'rate_basis' => self::BASIS]);
+            $data = $request->validate($this->common() + ['amount' => [$this->salary->isVariable($component) ? 'nullable' : 'required', ...self::AMOUNT], 'rate_basis' => self::BASIS,
+                'taxable_amount' => ['nullable', ...self::AMOUNT], 'clear_taxable' => ['nullable', 'boolean']]);
+            // empty box = keep the taxable amount; the tick box removes it (back to the percentage)
+            $taxable = $request->boolean('clear_taxable') ? null : (($data['taxable_amount'] ?? '') !== '' ? $data['taxable_amount'] : false);
             $date = Carbon::parse($data['effective_from']);
-            $this->salary->setAmount($employee, $component,  $data['amount'] ?? null, $data['rate_basis'] ?? null, $date, $data['change_note'], $request->user());
+            $this->salary->setAmount($employee, $component,  $data['amount'] ?? null, $data['rate_basis'] ?? null, $date, $data['change_note'], $request->user(), $taxable);
 
             return $this->done($employee, $date, "Amount for {$component->code} changed.");
         });
@@ -68,10 +72,12 @@ class EmployeeSalaryController extends Controller
     public function updateAmounts(Request $request, Employee $employee): RedirectResponse
     {
         return $this->run($employee, function () use ($request, $employee) {
-            $data = $request->validate($this->common() + ['amounts' => ['required', 'array'], 'amounts.*' => ['nullable', ...self::AMOUNT]]);
+            $data = $request->validate($this->common() + ['amounts' => ['required', 'array'], 'amounts.*' => ['nullable', ...self::AMOUNT],
+                'taxables' => ['nullable', 'array'], 'taxables.*' => ['nullable', ...self::AMOUNT]]);
+            $taxables = collect($data['taxables'] ?? [])->filter(fn ($v) => $v !== null && $v !== '')->mapWithKeys(fn ($v, $k) => [(int) $k => $v])->all();
             $amounts = collect($data['amounts'])->mapWithKeys(fn ($v, $k) => [(int) $k => $v])->all();
             $date = Carbon::parse($data['effective_from']);
-            $this->salary->setAmounts($employee, $amounts, $date, $data['change_note'], $request->user());
+            $this->salary->setAmounts($employee, $amounts, $date, $data['change_note'], $request->user(), $taxables);
 
             return $this->done($employee, $date, 'Amounts updated.');
         });
@@ -116,6 +122,7 @@ class EmployeeSalaryController extends Controller
 
         return response()->json([
             'amounts' => $version->lines->filter(fn ($l) => $l->amount !== null)->mapWithKeys(fn ($l) => [$l->id => $l->amount]),
+            'taxable' => (object) $version->lines->filter(fn ($l) => $l->taxable_amount !== null)->mapWithKeys(fn ($l) => [$l->id => $l->taxable_amount])->all(),
             'seconds' => (int) config('salary.reveal_seconds'),
         ])->header('Cache-Control', 'no-store');
     }

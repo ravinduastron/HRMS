@@ -13,9 +13,18 @@ class PayComponent extends Model
     use Auditable;
 
     public const TYPES = [
-        'earning' => 'Earning', 'deduction' => 'Deduction',
+        'earning' => 'Earning', 'non_cash' => 'Non Cash', 'deduction' => 'Deduction',
         'employer_contribution' => 'Employer contribution', 'info' => 'Information only',
     ];
+
+    /** Types that add to pay. Non Cash is calculated exactly like an earning; it is only shown separately. */
+    public const EARNING_TYPES = ['earning', 'non_cash'];
+
+    /** Types that move money or tax in a pay run. */
+    public const PAY_TYPES = ['earning', 'non_cash', 'deduction'];
+
+    /** Calculation methods whose amount somebody types in, so a fixed taxable amount can be typed with it. */
+    public const TAXABLE_AMOUNT_METHODS = ['fixed', 'variable', 'input'];
 
     protected $guarded = [];
 
@@ -46,6 +55,14 @@ class PayComponent extends Model
 
         return $this->loadMissing('versions')->versions
             ->first(fn ($v) => $v->approval_status === 'approved' && $v->effective_from->lte($date));
+    }
+
+    /** Can a fixed taxable amount be entered? Taxable and amount-carrying, in the version in force on $date (else the newest). */
+    public function allowsTaxableAmount(?Carbon $date = null): bool
+    {
+        $v = ($date ? $this->current($date) : null) ?? $this->latestVersion();
+
+        return $v !== null && $v->tax_applicable && in_array($v->calc_method, self::TAXABLE_AMOUNT_METHODS, true);
     }
 
     /** The newest approved version, even if it starts in the future. */

@@ -33,6 +33,7 @@
             <input type="hidden" name="layout" :value="layout">
             <template x-for="r in sameRows" :key="r.id"><input type="hidden" name="employee_ids[]" :value="r.id"></template>
             <input type="hidden" name="cells_json" :value="cellsJson" :disabled="layout !== 'each'">
+            <input type="hidden" name="taxable_cells_json" :value="taxableCellsJson" :disabled="layout !== 'each'">
 
             <x-card title="What to change">
                 <div class="grid gap-5 sm:grid-cols-3">
@@ -58,9 +59,15 @@
                     </div>
                     <div class="space-y-1.5 sm:col-span-2" x-show="layout === 'same'">
                         <label for="value" class="{{ $label }}" x-text="valueLabel"></label>
-                        <input id="value" name="value" type="text" inputmode="decimal" autocomplete="off" :required="layout === 'same'" :disabled="layout !== 'same'" x-model="value" class="{{ $field }} max-w-xs font-mono" :class="value !== '' && !valueOk ? 'border-red-400' : ''">
+                        <input id="value" name="value" type="text" inputmode="decimal" autocomplete="off" :required="layout === 'same' && taxableValue === ''" :disabled="layout !== 'same'" x-model="value" class="{{ $field }} max-w-xs font-mono" :class="value !== '' && !valueOk ? 'border-red-400' : ''">
                         <p class="text-sm text-slate-500" x-text="valueHint"></p>
                         @error('value')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                        <div x-show="anyTaxable" x-cloak class="pt-2">
+                            <label for="taxable_value" class="{{ $label }}">Taxable value (optional)</label>
+                            <input id="taxable_value" name="taxable_value" type="text" inputmode="decimal" autocomplete="off" :disabled="layout !== 'same' || !anyTaxable" x-model="taxableValue" class="{{ $field }} mt-1.5 max-w-xs font-mono" :class="taxableValue !== '' && !fits(taxableValue) ? 'border-red-400' : ''">
+                            <p class="mt-1 text-sm text-slate-500">Changes the fixed taxable amount the same way. Applied to taxable components only. Leave empty to keep it.</p>
+                            @error('taxable_value')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                        </div>
                     </div>
                     <div class="sm:col-span-2" x-show="layout === 'each'" x-cloak>
                         <p class="pt-7 text-sm text-slate-500">One way for the whole screen. Type each employee's value in the table below. An empty box means no change.</p>
@@ -134,6 +141,14 @@
                                                     class="block w-full min-w-28 max-w-40 rounded-md border bg-white px-3 py-2 font-mono text-sm shadow-xs focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600">
                                                 <p x-show="bad(r, c.id)" x-cloak class="mt-1 text-xs text-red-600">Not a valid value.</p>
                                                 <p x-show="cur !== null" x-cloak class="mt-1 font-mono text-xs text-slate-500" x-text="'Now ' + current(r, c.id)"></p>
+                                                <template x-if="c.taxable">
+                                                    <div class="mt-1.5">
+                                                        <input type="text" x-model="r.t[c.id]" inputmode="decimal" autocomplete="off" placeholder="Taxable" :aria-label="c.code + ' taxable value for ' + r.name"
+                                                            :class="badTaxable(r, c.id) ? 'border-red-400' : 'border-slate-300'"
+                                                            class="block w-full min-w-28 max-w-40 rounded-md border bg-white px-3 py-2 font-mono text-sm shadow-xs focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600">
+                                                        <p x-show="cur !== null" x-cloak class="mt-1 font-mono text-xs text-slate-500" x-text="'Taxable now ' + currentTaxable(r, c.id)"></p>
+                                                    </div>
+                                                </template>
                                             </div>
                                         </template>
                                         <span x-show="!has(r, c.id)" class="text-slate-300">—</span>
@@ -159,8 +174,8 @@
             document.addEventListener('alpine:init', () => {
                 Alpine.data('adjustmentEntry', (cfg) => ({
                     cfg: cfg,
-                    rows: cfg.rows.map((r) => Object.assign({}, r, { selected: false, v: {}, s: (r.no + ' ' + r.name + ' ' + r.dept).toLowerCase() })),
-                    comps: [], q: '', dept: '', layout: cfg.layout, mode: cfg.mode, value: '',
+                    rows: cfg.rows.map((r) => Object.assign({}, r, { selected: false, v: {}, t: {}, s: (r.no + ' ' + r.name + ' ' + r.dept).toLowerCase() })),
+                    comps: [], q: '', dept: '', layout: cfg.layout, mode: cfg.mode, value: '', taxableValue: '', curTaxable: null,
                     fillValue: '', fillComp: '', cur: null, curLoading: false, curTimer: null,
 
                     clean(v) { return String(v == null ? '' : v).replace(/[, %]/g, '').replace(/^\+/, ''); },
@@ -177,7 +192,24 @@
                             new: 'The amount becomes exactly this (zero or more).' }[this.mode];
                     },
                     get placeholder() { return { amount: '+ / - Rs', percent: '+ / - %', new: 'New Rs' }[this.mode]; },
-                    get valueOk() { return this.fits(this.value); },
+                    get anyTaxable() { return this.chosen.some((c) => c.taxable); },
+                    get valueOk() {
+                        const t = this.anyTaxable ? this.taxableValue : '';
+                        if (this.value === '' && t === '') return false;
+                        return (this.value === '' || this.fits(this.value)) && (t === '' || this.fits(t));
+                    },
+                    badTaxable(r, c) { return !this.blank(r.t[c]) && !this.fits(r.t[c]); },
+                    takesTaxable(c) { return this.cfg.components.some((x) => x.id === c && x.taxable); },
+                    get taxableCellsJson() {
+                        const o = {};
+                        this.each((r, c) => {
+                            if (!this.takesTaxable(c) || this.blank(r.t[c])) return;
+                            if (!o[r.id]) o[r.id] = {};
+                            o[r.id][c] = String(r.t[c]).trim();
+                        });
+                        return JSON.stringify(o);
+                    },
+                    currentTaxable(r, c) { const a = this.curTaxable && this.curTaxable[r.id] ? this.curTaxable[r.id][c] : undefined; return a === undefined ? '—' : this.fmt(a); },
 
                     get departments() { return Array.from(new Set(this.rows.map((r) => r.dept).filter(Boolean))).sort(); },
                     get cols() { return this.layout === 'each' ? this.chosen : []; },
@@ -196,8 +228,8 @@
                     blank(v) { return v === undefined || v === null || String(v).trim() === ''; },
                     bad(r, c) { return !this.blank(r.v[c]) && !this.fits(r.v[c]); },
                     each(fn) { this.rows.forEach((r) => this.comps.forEach((c) => { if (this.has(r, c)) fn(r, c); })); },
-                    get filled() { let n = 0; this.each((r, c) => { if (!this.blank(r.v[c])) n++; }); return n; },
-                    get invalid() { let n = 0; this.each((r, c) => { if (this.bad(r, c)) n++; }); return n; },
+                    get filled() { let n = 0; this.each((r, c) => { if (!this.blank(r.v[c])) n++; if (this.takesTaxable(c) && !this.blank(r.t[c])) n++; }); return n; },
+                    get invalid() { let n = 0; this.each((r, c) => { if (this.bad(r, c)) n++; if (this.takesTaxable(c) && this.badTaxable(r, c)) n++; }); return n; },
                     get cellsJson() {
                         const o = {};
                         this.each((r, c) => {
@@ -214,7 +246,7 @@
                         const cols = this.fillComp && this.comps.includes(this.fillComp) ? [this.fillComp] : this.comps;
                         targets.forEach((r) => cols.forEach((c) => { if (this.has(r, c)) r.v[c] = v; }));
                     },
-                    clearAll() { this.rows.forEach((r) => { r.v = {}; }); },
+                    clearAll() { this.rows.forEach((r) => { r.v = {}; r.t = {}; }); },
 
                     get ready() {
                         if (this.layout === 'same') return this.comps.length > 0 && this.picked.length > 0 && this.valueOk;
@@ -231,6 +263,7 @@
                             if (!res.ok) throw new Error();
                             const j = await res.json();
                             this.cur = j.amounts || {};
+                            this.curTaxable = j.taxable || {};
                             clearTimeout(this.curTimer);
                             this.curTimer = setTimeout(() => { this.cur = null; }, (j.seconds || 20) * 1000);
                         } catch (e) { window.toast('Could not load the current amounts.', 'error'); }

@@ -2,7 +2,7 @@
 @section('title', 'Component groups')
 
 @section('content')
-@php $typeColor = ['earning' => 'green', 'deduction' => 'red', 'employer_contribution' => 'brand', 'info' => 'slate']; @endphp
+@php $typeColor = ['earning' => 'green', 'non_cash' => 'amber', 'deduction' => 'red', 'employer_contribution' => 'brand', 'info' => 'slate']; @endphp
 <x-page-header title="Pay component groups" description="Every pay component belongs to one group. A group can print as a single summed line on the payslip." />
 
 <div class="space-y-6">

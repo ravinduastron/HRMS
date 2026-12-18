@@ -14,7 +14,7 @@ class PayInput extends Model
 
     protected function casts(): array
     {
-        return ['amount' => 'encrypted', 'approved_at' => 'datetime'];
+        return ['amount' => 'encrypted', 'taxable_amount' => 'encrypted', 'approved_at' => 'datetime'];
     }
 
     protected static function booted(): void
@@ -22,7 +22,7 @@ class PayInput extends Model
         static::addGlobalScope(new EmployeeSalaryScope);
 
         static::updating(function (self $m) {
-            if (array_diff(array_keys($m->getDirty()), ['amount', 'source', 'import_batch_id', 'entered_by', 'entered_by_name', 'updated_at'])) {
+            if (array_diff(array_keys($m->getDirty()), ['amount', 'taxable_amount', 'source', 'import_batch_id', 'entered_by', 'entered_by_name', 'updated_at'])) {
                 throw new LogicException('Only the amount of a pay input can change.');
             }
         });

@@ -108,31 +108,44 @@ class PayInputService
 
     /* ------------------------------ changing values ------------------------------ */
 
-    /** Sets one value. $salaryMap (from salaryMap()) and $periodChecked let a bulk caller avoid repeating queries. @return string created | replaced | unchanged */
-    public function save(PayPeriod $period, Employee $employee, PayComponent $component, string $amount, string $source, ?int $batchId, User $by, ?array $salaryMap = null, bool $periodChecked = false): string
+    /**
+     * Sets one value. $salaryMap (from salaryMap()) and $periodChecked let a bulk caller avoid repeating queries.
+     * $taxable (fixed taxable amount): false = keep what is there, null or '' = remove it, a number = set it.
+     *
+     * @return string created | replaced | unchanged
+     */
+    public function save(PayPeriod $period, Employee $employee, PayComponent $component, string $amount, string $source, ?int $batchId, User $by, ?array $salaryMap = null, bool $periodChecked = false, string|false|null $taxable = false): string
     {
         $amount = $this->amount($amount);
         $this->check($period, $employee, $component, $salaryMap, $periodChecked);
+        if (is_string($taxable)) {
+            $taxable = trim($taxable) === '' ? null : $this->amount($taxable);
+        }
+        if (is_string($taxable) && ! $component->allowsTaxableAmount($period->period_end)) {
+            throw ValidationException::withMessages(['amounts' => "{$component->code} does not take a fixed taxable amount (it is not taxable)."]);
+        }
 
-        return DB::transaction(function () use ($period, $employee, $component, $amount, $source, $batchId, $by) {
+        return DB::transaction(function () use ($period, $employee, $component, $amount, $taxable, $source, $batchId, $by) {
             $existing = PayInput::withoutGlobalScopes()->where('pay_period_id', $period->id)->where('employee_id', $employee->id)
                 ->where('pay_component_id', $component->id)->lockForUpdate()->first();
 
-            if ($existing && Decimal::cmp((string) $existing->amount, $amount) === 0) {
+            $oldTaxable = $existing?->taxable_amount !== null ? Decimal::round((string) $existing->taxable_amount, 2) : null;
+            $newTaxable = $taxable === false ? $oldTaxable : $taxable;
+            if ($existing && Decimal::cmp((string) $existing->amount, $amount) === 0 && $oldTaxable === $newTaxable) {
                 return 'unchanged';
             }
             if ($existing) {
                 $old = Decimal::round((string) $existing->amount, 2);
-                $existing->forceFill(['amount' => $amount, 'source' => $source, 'import_batch_id' => $batchId, 'entered_by' => $by->id, 'entered_by_name' => $by->name])->save();
+                $existing->forceFill(['amount' => $amount, 'taxable_amount' => $newTaxable, 'source' => $source, 'import_batch_id' => $batchId, 'entered_by' => $by->id, 'entered_by_name' => $by->name])->save();
             } else {
                 $old = null;
                 (new PayInput)->forceFill([
-                    'pay_period_id' => $period->id, 'employee_id' => $employee->id, 'pay_component_id' => $component->id, 'amount' => $amount,
+                    'pay_period_id' => $period->id, 'employee_id' => $employee->id, 'pay_component_id' => $component->id, 'amount' => $amount, 'taxable_amount' => $newTaxable,
                     'source' => $source, 'import_batch_id' => $batchId, 'approval_status' => 'approved', 'approved_by' => $by->id, 'approved_at' => now(), // approval engine hooks in here later
                     'entered_by' => $by->id, 'entered_by_name' => $by->name,
                 ])->save();
             }
-            $this->history($period->id, $employee->id, $component->id, $old === null ? 'created' : 'replaced', $old, $amount, $source, $batchId, $by);
+            $this->history($period->id, $employee->id, $component->id, $old === null ? 'created' : 'replaced', $old, $amount, $source, $batchId, $by, $oldTaxable, $newTaxable);
 
             return $old === null ? 'created' : 'replaced';
         });
@@ -140,15 +153,16 @@ class PayInputService
 
     /**
      * Several values of one component from the screen ($amounts: employee id => amount; blank = leave as it is). One transaction.
+     * $taxables (employee id => ?string): an employee listed there gets that fixed taxable amount (blank removes it).
      *
      * @return array{created: int, replaced: int, unchanged: int}
      */
-    public function saveMany(PayPeriod $period, PayComponent $component, array $amounts, User $by): array
+    public function saveMany(PayPeriod $period, PayComponent $component, array $amounts, User $by, array $taxables = []): array
     {
         PayPeriodService::assertOpen($period);
         $r = ['created' => 0, 'replaced' => 0, 'unchanged' => 0];
 
-        DB::transaction(function () use ($period, $component, $amounts, $by, &$r) {
+        DB::transaction(function () use ($period, $component, $amounts, $taxables, $by, &$r) {
             $employees = Employee::query()->whereIn('id', array_keys($amounts))->get()->keyBy('id'); // the scheme scope applies
             $map = $this->salaryMap($period, $employees->keys()->all());
             foreach ($amounts as $id => $amount) {
@@ -159,7 +173,8 @@ class PayInputService
                 if (! $employee) {
                     throw ValidationException::withMessages(['amounts' => 'An employee in the list was not found, or is not in your schemes.']);
                 }
-                $r[$this->save($period, $employee, $component, (string) $amount, 'screen', null, $by, $map, true)]++;
+                $taxable = array_key_exists($id, $taxables) ? (string) $taxables[$id] : false;
+                $r[$this->save($period, $employee, $component, (string) $amount, 'screen', null, $by, $map, true, $taxable)]++;
             }
             if ($r['created'] + $r['replaced'] > 0) {
                 Audit::log('pay_input.saved', $period, "Pay inputs {$component->code} entered for {$period->label()}", context: $r + ['component' => $component->code, 'scheme_id' => $period->scheme_id, 'source' => 'screen']);
@@ -178,7 +193,8 @@ class PayInputService
 
             $component = PayComponent::findOrFail($input->pay_component_id);
             $this->assertNotPaidAsExpense($period, $input->employee_id, $component);
-            $this->history($period->id, $input->employee_id, $input->pay_component_id, 'removed', Decimal::round((string) $input->amount, 2), null, $input->source, null, $by);
+            $this->history($period->id, $input->employee_id, $input->pay_component_id, 'removed', Decimal::round((string) $input->amount, 2), null, $input->source, null, $by,
+                $input->taxable_amount !== null ? Decimal::round((string) $input->taxable_amount, 2) : null);
             $input->delete();
 
             Audit::log('pay_input.removed', $period, "Pay input {$component->code} removed from {$period->label()}", context: ['component' => $component->code, 'employee_id' => $input->employee_id, 'scheme_id' => $period->scheme_id]);
@@ -196,6 +212,18 @@ class PayInputService
         PayInput::withoutGlobalScopes()->where('pay_period_id', $period->id)->where('approval_status', 'approved')->whereIn('employee_id', $employeeIds)->get()
             ->each(function ($i) use (&$out) {
                 $out[$i->employee_id][$i->pay_component_id] = Decimal::round((string) $i->amount, 2);
+            });
+
+        return $out;
+    }
+
+    /** The fixed taxable amounts entered with a period's values. @return array<int, array<int, string>> employee id => [component id => amount] */
+    public function taxableForRun(PayPeriod $period, array $employeeIds): array
+    {
+        $out = [];
+        PayInput::withoutGlobalScopes()->where('pay_period_id', $period->id)->where('approval_status', 'approved')->whereIn('employee_id', $employeeIds)->whereNotNull('taxable_amount')->get()
+            ->each(function ($i) use (&$out) {
+                $out[$i->employee_id][$i->pay_component_id] = Decimal::round((string) $i->taxable_amount, 2);
             });
 
         return $out;
@@ -333,12 +361,12 @@ class PayInputService
         return $a;
     }
 
-    public function history(int $periodId, int $employeeId, int $componentId, string $action, ?string $old, ?string $new, string $source, ?int $batchId, ?User $by): PayInputHistory
+    public function history(int $periodId, int $employeeId, int $componentId, string $action, ?string $old, ?string $new, string $source, ?int $batchId, ?User $by, ?string $oldTaxable = null, ?string $newTaxable = null): PayInputHistory
     {
         $h = new PayInputHistory;
         $h->forceFill([
             'pay_period_id' => $periodId, 'employee_id' => $employeeId, 'pay_component_id' => $componentId, 'action' => $action,
-            'old_amount' => $old, 'new_amount' => $new, 'source' => $source, 'import_batch_id' => $batchId,
+            'old_amount' => $old, 'new_amount' => $new, 'old_taxable_amount' => $oldTaxable, 'new_taxable_amount' => $newTaxable, 'source' => $source, 'import_batch_id' => $batchId,
             'created_by' => $by?->id, 'created_by_name' => $by?->name,
         ])->save();
 

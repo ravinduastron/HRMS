@@ -164,13 +164,18 @@ class EmployeeSalaryService
                 $default = $l->default_amount ?? $c->latestVersion()->default_amount;
                 $amount = $default !== null ? Decimal::round(Decimal::make((string) $default), 2) : null;
             }
-            $lines[$c->id] = ['amount' => $amount, 'source' => 'structure', 'basis' => $this->isFixed($c) ? ($l->rate_basis ?: 'monthly') : 'monthly']; // change the basis per employee afterwards
+            $taxable = null; // copied like the amount: the structure's value, else (fixed components) the component's default
+            if ($c->allowsTaxableAmount() && ! $this->isVariable($c)) {
+                $t = $l->default_taxable_amount ?? $c->latestVersion()->default_taxable_amount;
+                $taxable = $t !== null ? Decimal::round(Decimal::make((string) $t), 2) : null;
+            }
+            $lines[$c->id] = ['taxable' => $taxable, 'amount' => $amount, 'source' => 'structure', 'basis' => $this->isFixed($c) ? ($l->rate_basis ?: 'monthly') : 'monthly']; // change the basis per employee afterwards
         }
 
         return $this->store($employee, $structure, $lines, $date, 'assigned', $note, $by, ['structure' => $structure->name, 'components' => $structure->lines->pluck('component.code')->all()]);
     }
 
-    public function addComponent(Employee $employee, PayComponent $component, ?string $amount, ?string $basis, Carbon $date, string $note, User $by): EmployeeSalaryVersion
+    public function addComponent(Employee $employee, PayComponent $component, ?string $amount, ?string $basis, Carbon $date, string $note, User $by, ?string $taxable = null): EmployeeSalaryVersion
     {
         $lines = $this->baseLines($employee, $date);
         $component->loadMissing('versions');
@@ -182,13 +187,20 @@ class EmployeeSalaryService
             throw ValidationException::withMessages(['pay_component_id' => "{$component->code} is already on this employee's salary."]);
         }
 
-        $lines[$component->id] = ['amount' => $this->amountFor($component, $amount), 'source' => 'custom', 'basis' => $this->basisFor($component, $basis, 'monthly')];
+        $taxableValue = $this->taxableFor($component, $taxable);
+        if ($taxableValue === null && $component->allowsTaxableAmount() && ($default = $component->latestVersion()->default_taxable_amount) !== null) {
+            $taxableValue = Decimal::round(Decimal::make((string) $default), 2);
+        }
+        $lines[$component->id] = ['taxable' => $taxableValue, 'amount' => $this->amountFor($component, $amount), 'source' => 'custom', 'basis' => $this->basisFor($component, $basis, 'monthly')];
 
         return $this->store($employee, null, $lines, $date, 'changed', $note, $by, ['added' => [$component->code]], $this->baseVersion($employee, $date));
     }
 
-    /** Change the amount of a fixed component, and optionally its rate basis (monthly, daily or hourly). */
-    public function setAmount(Employee $employee, PayComponent $component, ?string $amount, ?string $basis, Carbon $date, string $note, User $by): EmployeeSalaryVersion
+    /**
+     * Change the amount of a fixed component, and optionally its rate basis (monthly, daily or hourly).
+     * $taxable: false = keep the fixed taxable amount, null or '' = remove it (use the percentage), a number = set it.
+     */
+    public function setAmount(Employee $employee, PayComponent $component, ?string $amount, ?string $basis, Carbon $date, string $note, User $by, string|false|null $taxable = false): EmployeeSalaryVersion
     {
         $lines = $this->baseLines($employee, $date);
         $component->loadMissing('versions');
@@ -202,19 +214,29 @@ class EmployeeSalaryService
 
         $lines[$component->id]['amount'] = $this->amountFor($component, $amount);
         $lines[$component->id]['basis'] = $this->basisFor($component, $basis, $lines[$component->id]['basis']);
+        if ($taxable !== false) {
+            $lines[$component->id]['taxable'] = $this->taxableFor($component, $taxable);
+        }
 
         return $this->store($employee, null, $lines, $date, 'changed', $note, $by, ['amount_changed' => [$component->code], 'basis' => [$component->code => $lines[$component->id]['basis']]], $this->baseVersion($employee, $date));
     }
 
-    /** Several amounts in ONE new version (blank = unchanged). Each line keeps its own rate basis. */
-    public function setAmounts(Employee $employee, array $amounts, Carbon $date, string $note, User $by): EmployeeSalaryVersion
+    /**
+     * Several amounts in ONE new version (blank = unchanged). Each line keeps its own rate basis.
+     * $taxable (component id => ?string): a component listed there gets that fixed taxable amount; null or '' removes it.
+     */
+    public function setAmounts(Employee $employee, array $amounts, Carbon $date, string $note, User $by, array $taxable = []): EmployeeSalaryVersion
     {
         $lines = $this->baseLines($employee, $date);
-        $components = PayComponent::with('versions')->whereIn('id', array_keys($amounts))->get()->keyBy('id');
+        $ids = array_unique(array_merge(array_keys($amounts), array_keys($taxable)));
+        $components = PayComponent::with('versions')->whereIn('id', $ids)->get()->keyBy('id');
         $changed = [];
 
-        foreach ($amounts as $id => $amount) {
-            if ($amount === null || trim((string) $amount) === '') {
+        foreach ($ids as $id) {
+            $amount = $amounts[$id] ?? null;
+            $hasAmount = $amount !== null && trim((string) $amount) !== '';
+            $hasTaxable = array_key_exists($id, $taxable);
+            if (! $hasAmount && ! $hasTaxable) {
                 continue;
             }
             $c = $components[$id] ?? null;
@@ -224,9 +246,14 @@ class EmployeeSalaryService
             if (! $this->isFixed($c)) {
                 throw ValidationException::withMessages(['amount' => "{$c->code} is not a fixed amount component."]);
             }
-            $new = $this->amountFor($c, (string) $amount);
-            if ($lines[$c->id]['amount'] !== $new) {
-                $lines[$c->id]['amount'] = $new;
+            $before = [$lines[$c->id]['amount'], $lines[$c->id]['taxable']];
+            if ($hasAmount) {
+                $lines[$c->id]['amount'] = $this->amountFor($c, (string) $amount);
+            }
+            if ($hasTaxable) {
+                $lines[$c->id]['taxable'] = $this->taxableFor($c, $taxable[$id] === null ? null : (string) $taxable[$id]);
+            }
+            if ($before !== [$lines[$c->id]['amount'], $lines[$c->id]['taxable']]) {
                 $changed[] = $c->code;
             }
         }
@@ -308,6 +335,19 @@ class EmployeeSalaryService
         return Decimal::round(Decimal::make(trim($amount)), 2);
     }
 
+    /** A typed fixed taxable amount (null = none). Refused for components that do not take one. */
+    private function taxableFor(PayComponent $component, ?string $taxable): ?string
+    {
+        if ($taxable === null || trim($taxable) === '') {
+            return null;
+        }
+        if (! $component->allowsTaxableAmount()) {
+            throw ValidationException::withMessages(['taxable_amount' => "{$component->code} does not take a fixed taxable amount (it must be taxable and not calculated)."]);
+        }
+
+        return Decimal::round(Decimal::make(trim($taxable)), 2);
+    }
+
     /** Rate basis of a line. Only fixed components have one; the others are always stored as monthly. */
     private function basisFor(PayComponent $component, ?string $basis, string $fallback): string
     {
@@ -324,7 +364,7 @@ class EmployeeSalaryService
         return $basis;
     }
 
-    /** The employee's lines as they stand on $date: [componentId => ['amount' => ?string, 'source' => string, 'basis' => string]] */
+    /** The employee's lines as they stand on $date: [componentId => ['taxable' => ?string, 'amount' => ?string, 'source' => string, 'basis' => string]] */
     private function baseLines(Employee $employee, Carbon $date): array
     {
         $base = $this->inForce($employee, $date);
@@ -332,7 +372,7 @@ class EmployeeSalaryService
             throw ValidationException::withMessages(['effective_from' => 'This employee has no salary in force on that date. Assign a structure first.']);
         }
 
-        return $base->lines->mapWithKeys(fn($l) => [$l->pay_component_id => ['amount' => $l->amount, 'source' => $l->source, 'basis' => $l->rate_basis ?: 'monthly']])->all();
+        return $base->lines->mapWithKeys(fn($l) => [$l->pay_component_id => ['amount' => $l->amount, 'taxable' => $l->taxable_amount, 'source' => $l->source, 'basis' => $l->rate_basis ?: 'monthly']])->all();
     }
 
     /** The version a change builds on (the one in force on that date). */
@@ -382,6 +422,7 @@ class EmployeeSalaryService
                     'component_code' => $c->code,
                     'component_name' => $c->name,
                     'amount' => $l['amount'],
+                    'taxable_amount' => $l['taxable'] ?? null,
                     'rate_basis' => $l['basis'] ?? 'monthly',
                     'source' => $l['source'],
                 ])->save();

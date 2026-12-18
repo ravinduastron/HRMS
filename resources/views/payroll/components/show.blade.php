@@ -66,8 +66,15 @@ $yes = fn ($b) => $b ? 'Yes' : 'No';
             <div>
                 <dt class="text-slate-500">Tax treatment</dt>
                 <dd class="mt-0.5 font-medium text-slate-900">{{ $cur->tax_applicable ? ['lump_sum' => 'Lump sum', 'dividend' => 'Dividend (final tax)'][$cur->tax_treatment] ?? 'Regular' : 'Not taxable' }}
-                    @if ($cur->tax_applicable && (float) $cur->taxable_percentage < 100) · {{ rtrim(rtrim((string) $cur->taxable_percentage, '0'), '.') }}% taxable @endif</dd>
+                    @if ($cur->tax_applicable && (float) $cur->taxable_percentage < 100) · {{ rtrim(rtrim((string) $cur->taxable_percentage, '0'), '.') }}% taxable @endif
+                    @if ($cur->tax_applicable && $cur->default_taxable_amount !== null)<span class="block text-xs font-normal text-slate-500">Default taxable amount {{ number_format($cur->default_taxable_amount, 2) }}</span>@endif</dd>
             </div>
+            @if ($cur->payment_timing === 'not_paid')
+            <div>
+                <dt class="text-slate-500">Paid</dt>
+                <dd class="mt-0.5 font-medium text-slate-900">Not Paid<span class="block text-xs font-normal text-slate-500">Counted for tax only</span></dd>
+            </div>
+            @endif
             <div>
                 <dt class="text-slate-500">Payslip group</dt>
                 <dd class="mt-0.5 font-medium text-slate-900">{{ $payComponent->group?->name ?? '—' }}

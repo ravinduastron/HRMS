@@ -109,6 +109,7 @@ class SalaryStructureController extends Controller
             'lines.*.component_id' => ['required', 'integer', 'distinct', Rule::exists('pay_components', 'id')->where('is_active', true)],
             'lines.*.default_amount' => ['nullable', 'regex:/^\d{1,12}(\.\d{1,2})?$/'],
             'lines.*.rate_basis' => ['nullable', 'in:monthly,daily,hourly'],
+            'lines.*.default_taxable_amount' => ['nullable', 'regex:/^\d{1,12}(\.\d{1,2})?$/'],
         ], [
             'scheme_id.in' => 'You can only use schemes that are allocated to you.',
             'name.unique' => 'This scheme already has a structure with that name.',
@@ -116,6 +117,7 @@ class SalaryStructureController extends Controller
             'lines.min' => 'Add at least one pay component.',
             'lines.*.component_id.exists' => 'A selected component is inactive or does not exist. Remove it from the list.',
             'lines.*.default_amount.regex' => 'Default amounts must be numbers with up to 2 decimals.',
+            'lines.*.default_taxable_amount.regex' => 'Default taxable amounts must be numbers with up to 2 decimals.',
             'lines.*.rate_basis.in' => 'Choose monthly, daily or hourly as the rate basis.',
         ]);
 
@@ -139,7 +141,7 @@ class SalaryStructureController extends Controller
         }
 
         $snapshot = fn () => $structure->lines()->with('component')->get()
-            ->mapWithKeys(fn ($l) => [$l->component->code => ['amount' => $l->default_amount, 'basis' => $l->rate_basis]])->all();
+            ->mapWithKeys(fn ($l) => [$l->component->code => ['amount' => $l->default_amount, 'taxable' => $l->default_taxable_amount, 'basis' => $l->rate_basis]])->all();
         $before = $snapshot();
 
         $structure->lines()->delete();
@@ -149,7 +151,9 @@ class SalaryStructureController extends Controller
             $amount = $fixed && ! $this->salary->isVariable($c) && ($l['default_amount'] ?? '') !== '' ? Decimal::round(Decimal::make($l['default_amount']), 2) : null;
             // Only fixed-amount lines have a rate basis; every other line is stored as monthly.
             $basis = $fixed ? (($l['rate_basis'] ?? '') ?: 'monthly') : 'monthly';
-            $structure->lines()->create(['pay_component_id' => $c->id, 'default_amount' => $amount, 'rate_basis' => $basis, 'sort' => $i]);
+            $taxable = $c->allowsTaxableAmount() && ! $this->salary->isVariable($c) && ($l['default_taxable_amount'] ?? '') !== ''
+                ? Decimal::round(Decimal::make($l['default_taxable_amount']), 2) : null;
+            $structure->lines()->create(['pay_component_id' => $c->id, 'default_amount' => $amount, 'default_taxable_amount' => $taxable, 'rate_basis' => $basis, 'sort' => $i]);
         }
 
         $after = $snapshot();
@@ -169,11 +173,13 @@ class SalaryStructureController extends Controller
                 'fixed' => $this->salary->isFixed($c), 'inactive' => ! $c->is_active,
                 'variable' => $this->salary->isVariable($c),
                 'default' => ! $this->salary->isVariable($c) && $c->latestVersion()->default_amount !== null ? (string) $c->latestVersion()->default_amount : null,
+                'taxable' => $c->allowsTaxableAmount() && ! $this->salary->isVariable($c),
+                'defaultTaxable' => $c->latestVersion()->default_taxable_amount !== null ? (string) $c->latestVersion()->default_taxable_amount : null,
             ])->values();
 
         $initial = old('lines') !== null
-            ? collect(old('lines'))->map(fn ($l) => ['id' => (int) ($l['component_id'] ?? 0), 'amount' => (string) ($l['default_amount'] ?? ''), 'basis' => ($l['rate_basis'] ?? '') ?: 'monthly'])->values()
-            : ($structure->exists ? $structure->lines->map(fn ($l) => ['id' => $l->pay_component_id, 'amount' => $l->default_amount !== null ? (string) $l->default_amount : '', 'basis' => $l->rate_basis ?: 'monthly'])->values() : collect());
+            ? collect(old('lines'))->map(fn ($l) => ['id' => (int) ($l['component_id'] ?? 0), 'amount' => (string) ($l['default_amount'] ?? ''), 'taxable' => (string) ($l['default_taxable_amount'] ?? ''), 'basis' => ($l['rate_basis'] ?? '') ?: 'monthly'])->values()
+            : ($structure->exists ? $structure->lines->map(fn ($l) => ['id' => $l->pay_component_id, 'amount' => $l->default_amount !== null ? (string) $l->default_amount : '', 'taxable' => $l->default_taxable_amount !== null ? (string) $l->default_taxable_amount : '', 'basis' => $l->rate_basis ?: 'monthly'])->values() : collect());
 
         return [
             'structure' => $structure, 'components' => $all, 'initialLines' => $initial,

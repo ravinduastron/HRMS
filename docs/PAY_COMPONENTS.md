@@ -29,3 +29,17 @@ Formulas are parsed by our own parser and evaluated in a sandbox: they can only 
 
 ## Tests (engine)
 tests/Unit/Payroll: DecimalTest, FormulaTest, ComponentCalculatorTest. Run with `php artisan test tests/Unit/Payroll`.
+
+## Non Cash, Not Paid and fixed taxable amounts
+Run `php artisan migrate` (2028_08_01_000000_add_taxable_amounts).
+
+* **Type "Non Cash"**: calculated exactly like an earning (gross, net, EPF / MSPS / ETF, tax). Listed under its own heading in the pay
+  run calculation. It needs a payslip group of type Non Cash. Type and Not Paid are independent.
+* **Paid "Not Paid"** (for example a company vehicle): the amount is allocated but left out of gross, deductions, net pay and the
+  EPF / MSPS / ETF bases. It counts only for tax, when "Taxable income" is ticked. Not allowed for "Supplied by another module".
+* **Fixed taxable amount**: for taxable components whose amount is typed in (fixed, variable, entered each period). It replaces the
+  taxable percentage. Empty = use the percentage. Where to enter it: component default (fixed only), salary structure, employee
+  salary, pay inputs (screen and Excel "CODE TAXABLE" column), manual pay run lines, salary adjustments (screen and Excel "Taxable value").
+  * The component / structure default is copied to the employee when assigned or added, like the amount.
+  * One typed for a period wins over the salary's. It is used as typed.
+  * The salary's taxable amount follows the line's rate basis and proration (a daily rate has a daily taxable amount).

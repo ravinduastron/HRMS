@@ -38,7 +38,8 @@ $variable = $payComponent?->latestVersion()?->calc_method === 'variable';
         <form method="POST" action="{{ route('pay-inputs.entry.save') }}">
             @csrf
             <input type="hidden" name="period" value="{{ $period->id }}"><input type="hidden" name="component" value="{{ $payComponent->id }}">
-            <template x-for="r in dirtyRows" :key="r.id"><input type="hidden" :name="'amounts[' + r.id + ']'" :value="clean(r.amount)"></template>
+            <template x-for="r in dirtyRows" :key="r.id"><input type="hidden" :name="'amounts[' + r.id + ']'" :value="clean(r.amount) === '' ? r.orig : clean(r.amount)"></template>
+            <template x-if="cfg.taxable"><div><template x-for="r in dirtyRows" :key="r.id"><input type="hidden" :name="'taxables[' + r.id + ']'" :value="clean(r.taxable)"></template></div></template>
 
             <x-card :title="$payComponent->code.' · '.$payComponent->name" :padding="false">
                 <x-slot:actions>
@@ -95,6 +96,7 @@ $variable = $payComponent?->latestVersion()?->calc_method === 'variable';
                             <th class="px-5 py-3 font-medium">Employee</th>
                             <th class="px-5 py-3 font-medium">Department</th>
                             <th class="px-5 py-3 font-medium">Amount (Rs)</th>
+                            <th class="px-5 py-3 font-medium" x-show="cfg.taxable">Taxable amount (Rs)</th>
                             <th class="px-5 py-3"></th>
                         </tr>
                     </x-slot:head>
@@ -114,16 +116,22 @@ $variable = $payComponent?->latestVersion()?->calc_method === 'variable';
                                     class="block w-full max-w-52 rounded-md border bg-white px-3 py-2 font-mono text-sm shadow-xs focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600">
                                 <p x-show="bad(r)" x-cloak class="mt-1 text-xs text-red-600">Use a number with up to 2 decimals.</p>
                             </td>
+                            <td class="px-5 py-2.5" x-show="cfg.taxable">
+                                <input type="text" x-model="r.taxable" inputmode="decimal" autocomplete="off" :aria-label="'Taxable amount for ' + r.name" placeholder="Default"
+                                    :class="badTaxable(r) ? 'border-red-400' : 'border-slate-300'"
+                                    class="block w-full max-w-52 rounded-md border bg-white px-3 py-2 font-mono text-sm shadow-xs focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600">
+                                <p x-show="badTaxable(r)" x-cloak class="mt-1 text-xs text-red-600" x-text="valid(r.taxable) || clean(r.taxable) === '' ? 'Enter the amount first.' : 'Use a number with up to 2 decimals.'"></p>
+                            </td>
                             <td class="px-5 py-2.5 text-right">
                                 <button type="button" x-show="r.added && !r.hasInput && cfg.canAdd" @click="removeAddition(r)" class="text-xs font-medium text-red-600 hover:underline">Take out of this period</button>
                             </td>
                         </tr>
                     </template>
                     <tr x-show="rows.length === 0" x-cloak>
-                        <td colspan="5" class="px-5 py-10 text-center text-slate-500">No employee of this scheme has {{ $payComponent->code }} for this period. @can('pay-inputs.manage')Use "Add employees".@endcan</td>
+                        <td colspan="6" class="px-5 py-10 text-center text-slate-500">No employee of this scheme has {{ $payComponent->code }} for this period. @can('pay-inputs.manage')Use "Add employees".@endcan</td>
                     </tr>
                     <tr x-show="rows.length > 0 && filtered.length === 0" x-cloak>
-                        <td colspan="5" class="px-5 py-10 text-center text-slate-500">No employee matches the filters.</td>
+                        <td colspan="6" class="px-5 py-10 text-center text-slate-500">No employee matches the filters.</td>
                     </tr>
                 </x-table>
             </x-card>
@@ -224,8 +232,21 @@ $variable = $payComponent?->latestVersion()?->calc_method === 'variable';
                 bad(r) {
                     return this.clean(r.amount) !== '' && !this.valid(r.amount);
                 },
+                taxableChanged(r) {
+                    if (!this.cfg.taxable) return false;
+                    const t = this.clean(r.taxable);
+                    return t === '' ? r.origTaxable !== '' : this.valid(t) && this.fmt2(t) !== r.origTaxable;
+                },
+                badTaxable(r) {
+                    if (!this.cfg.taxable) return false;
+                    const t = this.clean(r.taxable);
+                    if (t !== '' && !this.valid(t)) return true;
+                    // a taxable amount needs an amount to go with it
+                    return this.taxableChanged(r) && this.clean(r.amount) === '' && r.orig === '';
+                },
                 dirty(r) {
-                    return this.clean(r.amount) !== '' && this.valid(r.amount) && this.fmt2(r.amount) !== r.orig;
+                    if (this.bad(r) || this.badTaxable(r)) return false;
+                    return (this.clean(r.amount) !== '' && this.fmt2(r.amount) !== r.orig) || this.taxableChanged(r);
                 },
                 cents(r) {
                     // an empty or invalid box counts as the saved value
@@ -244,7 +265,7 @@ $variable = $payComponent?->latestVersion()?->calc_method === 'variable';
                     return this.dirtyRows.length;
                 },
                 get invalidCount() {
-                    return this.rows.filter((r) => this.bad(r)).length;
+                    return this.rows.filter((r) => this.bad(r) || this.badTaxable(r)).length;
                 },
 
                 /* filters and selection */
@@ -287,6 +308,7 @@ $variable = $payComponent?->latestVersion()?->calc_method === 'variable';
                 resetSelected() {
                     this.filtered.filter((r) => r.selected).forEach((r) => {
                         r.amount = r.orig;
+                        r.taxable = r.origTaxable;
                     });
                 },
 

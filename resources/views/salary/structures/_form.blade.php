@@ -12,7 +12,7 @@
         add() {
             if (!this.chosen) return;
             const c = this.info(this.chosen);
-            this.lines.push({ id: c.id, amount: c.fixed && c.default !== null ? c.default : '', basis: 'monthly' });
+            this.lines.push({ id: c.id, amount: c.fixed && c.default !== null ? c.default : '', taxable: c.taxable && c.defaultTaxable !== null ? c.defaultTaxable : '', basis: 'monthly' });
             this.chosen = '';
         },
         remove(i) { this.lines.splice(i, 1); },
@@ -69,6 +69,10 @@
                                                 placeholder="Set per employee" class="{{ $field }} max-w-50 font-mono">
                                             <span x-show="info(l.id).variable" x-cloak class="text-xs text-slate-500">Amount entered per employee or in a pay run</span>
                                         </div>
+                                        <template x-if="info(l.id).taxable">
+                                            <input type="number" step="0.01" min="0" :name="'lines[' + i + '][default_taxable_amount]'" x-model="l.taxable" aria-label="Default taxable amount"
+                                                placeholder="Taxable amount (optional)" class="{{ $field }} max-w-50 font-mono">
+                                        </template>
                                         <div class="space-y-1.5">
                                             <select :name="'lines[' + i + '][rate_basis]'" x-model="l.basis" aria-label="Rate basis" class="{{ $field }} w-32">
                                                 <option value="monthly">Monthly</option>
@@ -86,7 +90,7 @@
                     </tbody>
                 </table>
             </div>
-            <p class="text-sm text-slate-500">A default amount and rate basis apply to fixed-amount components only. The basis says whether the amount is per month, per day or per hour. Both are copied to the employee when the structure is assigned and can then be changed for that employee.</p>
+            <p class="text-sm text-slate-500">A default amount and rate basis apply to fixed-amount components only. The basis says whether the amount is per month, per day or per hour. A taxable component also takes an optional fixed taxable amount, on the same basis; empty uses the taxable percentage. All are copied to the employee when the structure is assigned and can then be changed for that employee.</p>
             @foreach ($errors->get('lines') as $m)<p class="text-sm text-red-600">{{ $m }}</p>@endforeach
             @foreach ($errors->get('lines.*') as $messages)@foreach ($messages as $m)<p class="text-sm text-red-600">{{ $m }}</p>@endforeach @endforeach
         </div>

@@ -200,7 +200,7 @@ class PayRunController extends Controller
             'defaultDays' => PayRunDays::employed($from, $to, $e->date_joined?->toDateString(), $e->last_working_date?->toDateString()),
             'periodDays' => PayRunDays::periodDays($from, $to),
             'dayNote' => PayRunDays::note($from, $to, $e->date_joined?->toDateString(), $e->last_working_date?->toDateString()),
-            'components' => $run->isEditable() ? $this->service->lineComponents($run->period)->map(fn ($c) => ['value' => $c->id, 'label' => $c->code.' · '.$c->name.' ('.($c->type === 'earning' ? 'added' : 'deducted').')'])->values() : collect(),
+            'components' => $run->isEditable() ? $this->service->lineComponents($run->period)->map(fn ($c) => ['value' => $c->id, 'label' => $c->code.' · '.$c->name.' ('.(in_array($c->type, PayComponent::EARNING_TYPES, true) ? 'added' : 'deducted').')'])->values() : collect(),
         ]);
     }
 
@@ -271,9 +271,9 @@ class PayRunController extends Controller
     public function addLine(Request $request, PayRun $run, PayRunEmployee $runEmployee): RedirectResponse
     {
         $this->owned($run, $runEmployee);
-        $d = $request->validate(['pay_component_id' => ['required', 'integer', 'exists:pay_components,id'], 'amount' => ['required', 'string', 'max:20'], 'reason' => ['required', 'string', 'max:255']]);
+        $d = $request->validate(['pay_component_id' => ['required', 'integer', 'exists:pay_components,id'], 'amount' => ['required', 'string', 'max:20'], 'reason' => ['required', 'string', 'max:255'], 'taxable_amount' => ['nullable', 'string', 'max:20']]);
 
-        return $this->attemptEmployee($run, $runEmployee, fn () => $this->service->addLine($run, $runEmployee, PayComponent::findOrFail($d['pay_component_id']), $d['amount'], $d['reason'], $request->user()), 'Manual line added.');
+        return $this->attemptEmployee($run, $runEmployee, fn () => $this->service->addLine($run, $runEmployee, PayComponent::findOrFail($d['pay_component_id']), $d['amount'], $d['reason'], $request->user(), $d['taxable_amount'] ?? null), 'Manual line added.');
     }
 
     public function removeLine(Request $request, PayRun $run, PayRunEmployee $runEmployee, PayRunManualLine $line): RedirectResponse

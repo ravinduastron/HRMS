@@ -4,7 +4,7 @@
 @section('content')
 @php
     $field = 'rounded-md border border-slate-300 bg-white py-2 px-3 text-sm focus:outline-2 focus:outline-brand-600';
-    $typeColor = ['earning' => 'green', 'deduction' => 'red', 'employer_contribution' => 'brand', 'info' => 'slate'];
+    $typeColor = ['earning' => 'green', 'non_cash' => 'amber', 'deduction' => 'red', 'employer_contribution' => 'brand', 'info' => 'slate'];
 @endphp
 
 <x-page-header title="Pay components" description="Earnings, deductions and contributions, and how each is calculated.">
@@ -82,6 +82,9 @@
                                 @endif
                             @endforeach
 
+                            @if ($v->payment_timing === 'not_paid')
+                                <x-badge color="amber">Not Paid</x-badge>
+                            @endif
                             @if ($v->payment_timing === 'separate')
                                 <x-badge color="amber">Separate</x-badge>
                             @endif

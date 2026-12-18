@@ -41,6 +41,7 @@
                     <td class="px-5 py-3 text-right">
                         <span class="font-mono">{{ $l->default_amount !== null ? number_format($l->default_amount, 2) : '—' }}</span>
                         @if ($l->default_amount !== null)<span class="block text-xs text-slate-500">{{ $basisText[$l->rate_basis ?? 'monthly'] ?? 'per month' }}</span>@endif
+                        @if ($l->default_taxable_amount !== null)<span class="block text-xs text-slate-500">Taxable {{ number_format($l->default_taxable_amount, 2) }}</span>@endif
                     </td>
                 </tr>
             @endforeach

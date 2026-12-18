@@ -15,6 +15,8 @@ $groupMap = ($groups ?? collect())->map(fn ($g) => ['id' => $g->id, 'name' => $g
         of: @js(old('percentage_of', $v['percentage_of'] ?? [])),
         code: @js($creating ? old('code', '') : $payComponent->code),
         type: @js(old('type', 'earning')),
+        taxable: @js($flag('tax_applicable')),
+        timing: @js(old('payment_timing', $v['payment_timing'])),
         group: @js((string) old('pay_component_group_id', '')),
         groups: @js($groupMap),
         typeLabels: @js(\App\Models\PayComponent::TYPES),
@@ -165,7 +167,7 @@ $groupMap = ($groups ?? collect())->map(fn ($g) => ['id' => $g->id, 'name' => $g
             <p class="mb-3 text-sm text-slate-500">Flags tell the payroll engine which base this component belongs to. EPF and MSPS are separate bases: each employee is calculated on the base of their own fund. Rates and tax tables are configured separately.</p>
             <div class="grid gap-3 sm:grid-cols-2">
                 @foreach (['epf_applicable' => 'Applicable for EPF', 'msps_applicable' => 'Applicable for MSPS', 'etf_applicable' => 'Applicable for ETF', 'tax_applicable' => 'Taxable income', 'ot_base' => 'Part of the overtime base'] as $k => $t)
-                <label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="{{ $k }}" value="1" class="size-4 accent-brand-700" @checked($flag($k))> {{ $t }}</label>
+                <label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="{{ $k }}" value="1" class="size-4 accent-brand-700" @checked($flag($k)) @if ($k === 'tax_applicable') x-model="taxable" @endif> {{ $t }}</label>
                 @endforeach
             </div>
             <div class="mt-5 grid gap-5 sm:grid-cols-2">
@@ -179,6 +181,11 @@ $groupMap = ($groups ?? collect())->map(fn ($g) => ['id' => $g->id, 'name' => $g
                 </div>
                 <x-input name="taxable_percentage" type="number" step="0.01" min="0" max="100" label="Taxable percentage" :value="old('taxable_percentage', $v['taxable_percentage'] ?? 100)"
                     hint="The share of the amount that is taxable. 100 = all of it, 50 = half." />
+                <div x-show="method === 'fixed' && taxable" x-cloak>
+                    <x-input name="default_taxable_amount" type="number" step="0.01" min="0" label="Default taxable amount" :value="old('default_taxable_amount', $v['default_taxable_amount'] ?? null)"
+                        hint="A fixed taxable value, used instead of the percentage. Empty = use the percentage." />
+                </div>
+                <p x-show="taxable && (method === 'variable' || method === 'input')" x-cloak class="text-sm text-slate-500 sm:pt-7">A fixed taxable amount can be entered with each employee's amount (pay inputs, salary).</p>
             </div>
             <div class="mt-5 grid gap-5 sm:grid-cols-3">
                 <div class="space-y-1.5">
@@ -189,9 +196,11 @@ $groupMap = ($groups ?? collect())->map(fn ($g) => ['id' => $g->id, 'name' => $g
                 </div>
                 <div class="space-y-1.5">
                     <label for="payment_timing" class="{{ $label }}">Paid</label>
-                    <select id="payment_timing" name="payment_timing" class="{{ $field }}">
-                        @foreach (['regular' => 'With salary', 'expense_claim' => 'As expense claim', 'separate' => 'Separately'] as $k => $t)<option value="{{ $k }}" @selected(old('payment_timing', $v['payment_timing'])===$k)>{{ $t }}</option>@endforeach
+                    <select id="payment_timing" name="payment_timing" x-model="timing" class="{{ $field }}">
+                        @foreach (['regular' => 'With salary', 'expense_claim' => 'As expense claim', 'separate' => 'Separately', 'not_paid' => 'Not Paid'] as $k => $t)<option value="{{ $k }}" @selected(old('payment_timing', $v['payment_timing'])===$k)>{{ $t }}</option>@endforeach
                     </select>
+                    <p x-show="timing === 'not_paid'" x-cloak class="text-xs text-slate-500">Not included in gross or net pay, and not in the EPF / MSPS / ETF bases. Counts only for tax (when "Taxable income" is ticked).</p>
+                    @error('payment_timing')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
                 </div>
                 <div class="space-y-1.5">
                     <label for="pay_cycle_rule" class="{{ $label }}">Applies in</label>

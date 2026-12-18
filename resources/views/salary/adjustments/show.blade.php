@@ -96,9 +96,15 @@
                         @if (($d['value'] ?? null) === null)—
                         @elseif ($isPct){{ $d['value'][0] === '-' ? '' : '+' }}{{ $d['value'] }}%
                         @else<span x-show="vals === null" class="text-slate-500">••••••</span><span x-show="vals !== null" x-cloak x-text="vals && vals[{{ $r->id }}] ? fmt(vals[{{ $r->id }}].value) : ''"></span>@endif
+                        @if (($d['taxable_value'] ?? null) !== null)
+                            <span class="block text-xs text-slate-500">Taxable
+                                @if ($isPct){{ $d['taxable_value'][0] === '-' ? '' : '+' }}{{ $d['taxable_value'] }}%
+                                @else<span x-show="vals === null">••••••</span><span x-show="vals !== null" x-cloak x-text="vals && vals[{{ $r->id }}] ? fmt(vals[{{ $r->id }}].taxable_value) : ''"></span>@endif
+                            </span>
+                        @endif
                     </td>
-                    <td class="px-5 py-3 text-right font-mono">@if (($d['current'] ?? null) === null)—@else<span x-show="vals === null" class="text-slate-500">••••••</span><span x-show="vals !== null" x-cloak x-text="vals && vals[{{ $r->id }}] ? fmt(vals[{{ $r->id }}].current) : ''"></span>@endif</td>
-                    <td class="px-5 py-3 text-right font-mono font-medium">@if (($d['new'] ?? null) === null)—@else<span x-show="vals === null" class="text-slate-500">••••••</span><span x-show="vals !== null" x-cloak x-text="vals && vals[{{ $r->id }}] ? fmt(vals[{{ $r->id }}].new) : ''"></span>@endif</td>
+                    <td class="px-5 py-3 text-right font-mono">@if (($d['current'] ?? null) === null)—@else<span x-show="vals === null" class="text-slate-500">••••••</span><span x-show="vals !== null" x-cloak x-text="vals && vals[{{ $r->id }}] ? fmt(vals[{{ $r->id }}].current) : ''"></span>@endif @if (($d['current_taxable'] ?? null) !== null)<span class="block text-xs font-normal text-slate-500">Taxable <span x-show="vals === null">••••••</span><span x-show="vals !== null" x-cloak x-text="vals && vals[{{ $r->id }}] ? fmt(vals[{{ $r->id }}].current_taxable) : ''"></span></span>@endif</td>
+                    <td class="px-5 py-3 text-right font-mono font-medium">@if (($d['new'] ?? null) === null)—@else<span x-show="vals === null" class="text-slate-500">••••••</span><span x-show="vals !== null" x-cloak x-text="vals && vals[{{ $r->id }}] ? fmt(vals[{{ $r->id }}].new) : ''"></span>@endif @if (($d['new_taxable'] ?? null) !== null)<span class="block text-xs font-normal text-slate-500">Taxable <span x-show="vals === null">••••••</span><span x-show="vals !== null" x-cloak x-text="vals && vals[{{ $r->id }}] ? fmt(vals[{{ $r->id }}].new_taxable) : ''"></span></span>@endif</td>
                     <td class="px-5 py-3">
                         <x-badge :color="$rowColor[$r->status] ?? 'slate'">{{ ucfirst($r->status) }}</x-badge>
                         @foreach ($r->errors ?? [] as $e)<p class="mt-1 text-xs text-red-700">{{ $e }}</p>@endforeach

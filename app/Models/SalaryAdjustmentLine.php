@@ -13,7 +13,7 @@ class SalaryAdjustmentLine extends Model
 
     protected function casts(): array
     {
-        return ['old_amount' => 'encrypted', 'new_amount' => 'encrypted'];
+        return ['old_amount' => 'encrypted', 'new_amount' => 'encrypted', 'old_taxable_amount' => 'encrypted', 'new_taxable_amount' => 'encrypted'];
     }
 
     protected static function booted(): void

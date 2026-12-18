@@ -7,7 +7,7 @@
     $canManage = auth()->user()->can('employee-salary.manage');
     $canReveal = auth()->user()->can('employee-salary.reveal');
     $input = 'mt-1.5 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900 focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600';
-    $typeColor = ['earning' => 'green', 'deduction' => 'red', 'employer_contribution' => 'brand', 'info' => 'slate'];
+    $typeColor = ['earning' => 'green', 'non_cash' => 'amber', 'deduction' => 'red', 'employer_contribution' => 'brand', 'info' => 'slate'];
     $lines = $current ? $current->lines->sortBy(fn ($l) => $l->component?->payslip_order ?? 999)->values() : collect();
     $isFixed = fn ($l) => in_array($l->component?->latestVersion()?->calc_method, ['fixed', 'variable'], true);
     $isVariable = fn ($l) => $l->component?->latestVersion()?->calc_method === 'variable';
@@ -43,7 +43,7 @@
         <x-alert type="info">The next salary change takes effect on {{ $next->effective_from->format('d M Y') }}.</x-alert>
     @endif
 
-    <div x-data="{ amounts: null, loading: false, timer: null,
+    <div x-data="{ amounts: null, taxable: {}, loading: false, timer: null,
             async reveal() {
                 this.loading = true;
                 try {
@@ -51,6 +51,7 @@
                     if (!r.ok) throw new Error();
                     const j = await r.json();
                     this.amounts = j.amounts;
+                    this.taxable = j.taxable || {};
                     this.timer = setTimeout(() => this.amounts = null, (j.seconds || 20) * 1000);
                 } catch (e) { window.toast('Could not load the salary amounts.', 'error'); }
                 this.loading = false;
@@ -73,6 +74,11 @@
                                     <label class="block text-sm font-medium text-slate-700"><span class="font-mono text-xs">{{ $l->component_code }}</span> <span class="font-normal text-slate-500">{{ $l->component_name }} · {{ $basisText[$l->rate_basis ?? 'monthly'] }}</span>@if ($l->amount === null && ! $isVariable($l)) <span class="text-xs text-amber-700">· amount needed</span>@endif
                                         <input type="text" name="amounts[{{ $l->pay_component_id }}]" inputmode="decimal" autocomplete="off" placeholder="Unchanged" class="{{ $input }} font-mono">
                                     </label>
+                                    @if ($l->component->allowsTaxableAmount())
+                                        <label class="block text-xs font-medium text-slate-600">{{ $l->component_code }} taxable amount
+                                            <input type="text" name="taxables[{{ $l->pay_component_id }}]" inputmode="decimal" autocomplete="off" placeholder="Unchanged" class="{{ $input }} font-mono">
+                                        </label>
+                                    @endif
                                 @endforeach
                             </div>
                             @include('employees.tabs._salary_fields')
@@ -99,6 +105,10 @@
                                 <x-combobox name="pay_component_id" label="Component" placeholder="Choose a component" :options="$addable" />
                                 <label class="block text-sm font-medium text-slate-700">Amount
                                     <input type="text" name="amount" inputmode="decimal" autocomplete="off" placeholder="Needed for fixed-amount components" class="{{ $input }} font-mono">
+                                </label>
+                                <label class="block text-sm font-medium text-slate-700">Taxable amount
+                                    <input type="text" name="taxable_amount" inputmode="decimal" autocomplete="off" placeholder="Optional. Taxable components only" class="{{ $input }} font-mono">
+                                    <span class="mt-1 block text-xs font-normal text-slate-500">Empty = the component's default, else its taxable percentage.</span>
                                 </label>
                                 <label class="block text-sm font-medium text-slate-700">Rate basis
                                     <select name="rate_basis" class="{{ $input }}">
@@ -163,6 +173,9 @@
                                         <span x-show="amounts !== null" x-cloak class="font-mono font-medium text-slate-900" x-text="amounts && amounts[{{ $l->id }}] !== undefined ? fmt(amounts[{{ $l->id }}]) : ''"></span>
                                         <span class="block text-xs text-slate-500">{{ $basisText[$basis] ?? 'per month' }}</span>
                                     @endif
+                                    @if ($l->taxable_amount !== null && $c?->allowsTaxableAmount())
+                                        <span class="block text-xs text-slate-500">Taxable <span x-show="amounts === null" class="font-mono">••••••</span><span x-show="amounts !== null" x-cloak class="font-mono" x-text="taxable[{{ $l->id }}] !== undefined ? fmt(taxable[{{ $l->id }}]) : ''"></span></span>
+                                    @endif
                                 @else
                                     <span class="text-xs text-slate-500">{{ $methodText[$c?->latestVersion()?->calc_method] ?? 'Calculated' }}</span>
                                 @endif
@@ -176,6 +189,14 @@
                                                 <label class="mt-3 block text-left text-sm font-medium text-slate-700">New amount
                                                     <input type="text" name="amount" inputmode="decimal" @required(! $isVariable($l)) autocomplete="off" placeholder="{{ $isVariable($l) ? 'Empty = entered in the pay run' : '' }}" class="{{ $input }} font-mono">
                                                 </label>
+                                                @if ($c->allowsTaxableAmount())
+                                                    <label class="mt-3 block text-left text-sm font-medium text-slate-700">Taxable amount
+                                                        <input type="text" name="taxable_amount" inputmode="decimal" autocomplete="off" placeholder="Unchanged" class="{{ $input }} font-mono">
+                                                    </label>
+                                                    @if ($l->taxable_amount !== null)
+                                                        <label class="mt-2 flex items-center gap-2 text-left text-sm text-slate-700"><input type="checkbox" name="clear_taxable" value="1" class="size-4 accent-brand-700"> Remove the fixed taxable amount (use the percentage)</label>
+                                                    @endif
+                                                @endif
                                                 <label class="mt-3 block text-left text-sm font-medium text-slate-700">Rate basis
                                                     <select name="rate_basis" class="{{ $input }}">
                                                         @foreach ($bases as $k => $t)<option value="{{ $k }}" @selected($basis === $k)>{{ $t }}</option>@endforeach

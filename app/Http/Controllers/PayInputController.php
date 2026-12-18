@@ -77,6 +77,7 @@ class PayInputController extends Controller
             $cutoff = $this->service->newCutoff($period);
             $cfg = [
                 'period' => $period->id, 'component' => $component->id, 'cutoff' => $cutoff,
+                'taxable' => $component->allowsTaxableAmount($period->period_end),
                 'addUrl' => route('pay-inputs.entry.add'), 'removeUrl' => url('payroll/inputs/additions'),
                 'canAdd' => $request->user()->can('pay-inputs.manage'),
                 'rows' => $employees->map(fn ($e) => $this->row($e, $cutoff, $additions[$e->id] ?? null, $current[$e->id] ?? null))->values()->all(),
@@ -98,12 +99,13 @@ class PayInputController extends Controller
         $d = $request->validate([
             'period' => ['required', 'integer'], 'component' => ['required', 'integer'],
             'amounts' => ['nullable', 'array'], 'amounts.*' => ['nullable', 'string', 'max:20'],
+            'taxables' => ['nullable', 'array'], 'taxables.*' => ['nullable', 'string', 'max:20'],
         ]);
         $period = PayPeriod::findOrFail($d['period']); // the scheme scope applies: a period outside the user's schemes is a 404
         $component = $this->service->components()->firstWhere('id', (int) $d['component']);
         abort_unless($component, 422, 'Choose a component that can be entered per period.');
 
-        $r = $this->service->saveMany($period, $component, $d['amounts'] ?? [], $request->user());
+        $r = $this->service->saveMany($period, $component, $d['amounts'] ?? [], $request->user(), $d['taxables'] ?? []);
         $n = $r['created'] + $r['replaced'];
 
         return redirect()->route('pay-inputs.entry', ['scheme' => $period->scheme_id, 'period' => $period->id, 'payComponent' => $component->id])
@@ -162,7 +164,10 @@ class PayInputController extends Controller
     {
         $amount = $input ? Decimal::round((string) $input->amount, 2) : '';
 
+        $taxable = $input?->taxable_amount !== null ? Decimal::round((string) $input->taxable_amount, 2) : '';
+
         return [
+            'taxable' => $taxable, 'origTaxable' => $taxable,
             'id' => $e->id, 'no' => $e->employee_no, 'name' => $e->display_name ?? $e->full_name ?? $e->employee_no, 'dept' => $e->department ?? '',
             'isNew' => $this->service->isNew($e, $cutoff), 'added' => $addition !== null, 'addId' => $addition?->id,
             'amount' => $amount, 'orig' => $amount, 'hasInput' => $input !== null,

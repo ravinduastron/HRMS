@@ -244,7 +244,7 @@ class PayRunService
         });
     }
 
-    public function addLine(PayRun $run, PayRunEmployee $row, PayComponent $component, string $amountRaw, string $reason, User $by): PayRunManualLine
+    public function addLine(PayRun $run, PayRunEmployee $row, PayComponent $component, string $amountRaw, string $reason, User $by, ?string $taxableRaw = null): PayRunManualLine
     {
         $reason = trim($reason);
         if ($reason === '') {
@@ -255,7 +255,15 @@ class PayRunService
             throw ValidationException::withMessages(['amount' => 'The amount must be more than 0, with up to 2 decimals. The component decides whether it is added or deducted.']);
         }
 
-        return DB::transaction(function () use ($run, $row, $component, $amount, $reason, $by) {
+        $taxable = null;
+        if ($taxableRaw !== null && trim($taxableRaw) !== '') {
+            $taxable = PayInputSheet::amount($taxableRaw);
+            if ($taxable === null) {
+                throw ValidationException::withMessages(['taxable_amount' => 'The taxable amount must be a number with up to 2 decimals (zero or more).']);
+            }
+        }
+
+        return DB::transaction(function () use ($run, $row, $component, $amount, $taxable, $reason, $by) {
             $run = $this->lock($run);
             $this->assertEditable($run);
             $row = $this->member($run, $row->id);
@@ -263,10 +271,13 @@ class PayRunService
             if ($problem = $this->lineProblem($component, $period)) {
                 throw ValidationException::withMessages(['pay_component_id' => $problem]);
             }
+            if ($taxable !== null && ! $component->allowsTaxableAmount($period->period_end)) {
+                throw ValidationException::withMessages(['taxable_amount' => "{$component->code} does not take a fixed taxable amount (it must be taxable and not calculated)."]);
+            }
 
             $line = new PayRunManualLine;
             $line->forceFill([
-                'pay_run_id' => $run->id, 'pay_run_employee_id' => $row->id, 'pay_component_id' => $component->id, 'amount' => $amount,
+                'pay_run_id' => $run->id, 'pay_run_employee_id' => $row->id, 'pay_component_id' => $component->id, 'amount' => $amount, 'taxable_amount' => $taxable,
                 'reason' => mb_substr($reason, 0, 255), 'created_by' => $by->id, 'created_by_name' => $by->name,
             ])->save();
             $this->touch($run);
@@ -295,7 +306,7 @@ class PayRunService
     /** Components a manual line may use: active earnings and deductions in force at the period end, not expense claims, not lump sums (bonus is paid outside the run). */
     public function lineComponents(PayPeriod $period): Collection
     {
-        return PayComponent::with('versions')->where('is_active', true)->whereIn('type', ['earning', 'deduction'])->orderBy('code')->get()
+        return PayComponent::with('versions')->where('is_active', true)->whereIn('type', PayComponent::PAY_TYPES)->orderBy('code')->get()
             ->filter(fn ($c) => $this->lineProblem($c, $period) === null)->values();
     }
 
@@ -303,8 +314,8 @@ class PayRunService
     {
         $component->loadMissing('versions');
         $v = $component->current($period->period_end);
-        if (! $component->is_active || ! in_array($component->type, ['earning', 'deduction'], true) || ! $v) {
-            return "{$component->code} is not an active earning or deduction with a calculation in force for this period.";
+        if (! $component->is_active || ! in_array($component->type, PayComponent::PAY_TYPES, true) || ! $v) {
+            return "{$component->code} is not an active earning, non cash item or deduction with a calculation in force for this period.";
         }
         if ($v->payment_timing === 'expense_claim') {
             return "{$component->code} is paid as an expense claim, not in the pay run.";

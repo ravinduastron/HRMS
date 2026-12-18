@@ -15,12 +15,16 @@ final class PayInputSheet
     /**
      * @param  array<int, array<int, string>>  $rows  row number => [column number => text] (XlsxReader::read)
      * @param  string[]  $codes  component codes that may be entered
-     * @return array{employee_col: ?int, columns: array<int, string>, unknown: string[], entries: array<int, array{row: int, employee_no: string, code: string, raw: string}>}
+     * A column titled "CODE TAXABLE" holds the fixed taxable amount of CODE (only for the codes in $taxableCodes).
+     *
+     * @param  string[]  $taxableCodes
+     * @return array{employee_col: ?int, columns: array<int, string>, taxable_columns: array<string, int>, unknown: string[], entries: array<int, array{row: int, employee_no: string, code: string, raw: string, taxable?: string}>}
      */
-    public static function parse(array $rows, array $codes): array
+    public static function parse(array $rows, array $codes, array $taxableCodes = []): array
     {
         $valid = array_flip(array_map('strtoupper', $codes));
-        $out = ['employee_col' => null, 'columns' => [], 'unknown' => [], 'entries' => []];
+        $taxable = array_flip(array_map('strtoupper', $taxableCodes));
+        $out = ['employee_col' => null, 'columns' => [], 'taxable_columns' => [], 'unknown' => [], 'entries' => []];
         if (! $rows) {
             return $out;
         }
@@ -35,6 +39,8 @@ final class PayInputSheet
                 continue;
             } elseif (isset($valid[$t])) {
                 $out['columns'][$col] = $t;
+            } elseif (preg_match('/^(.+?)\s+TAXABLE$/', $t, $mt) && isset($taxable[$mt[1]])) {
+                $out['taxable_columns'][$mt[1]] = $col;
             } else {
                 $out['unknown'][] = trim($title);
             }
@@ -47,8 +53,9 @@ final class PayInputSheet
             $no = trim($cells[$out['employee_col']] ?? '');
             foreach ($out['columns'] as $col => $code) {
                 $raw = trim($cells[$col] ?? '');
-                if ($raw !== '') {
-                    $out['entries'][] = ['row' => (int) $rowNo, 'employee_no' => $no, 'code' => $code, 'raw' => $raw];
+                $t = isset($out['taxable_columns'][$code]) ? trim($cells[$out['taxable_columns'][$code]] ?? '') : '';
+                if ($raw !== '' || $t !== '') {
+                    $out['entries'][] = ['row' => (int) $rowNo, 'employee_no' => $no, 'code' => $code, 'raw' => $raw] + ($t !== '' ? ['taxable' => $t] : []);
                 }
             }
         }

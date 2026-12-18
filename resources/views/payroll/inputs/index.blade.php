@@ -61,7 +61,7 @@
                             @if ($isNew)<x-badge color="green" class="ml-1">New</x-badge>@endif<p class="text-xs text-slate-500">{{ $i->employee->employee_no }}</p></td>
                         <td class="px-5 py-3 text-sm text-slate-600">{{ $i->employee->department ?? '—' }}</td>
                         <td class="px-5 py-3"><span class="font-mono text-xs font-medium text-slate-900">{{ $i->component->code }}</span><p class="text-xs text-slate-500">{{ $i->component->name }}</p></td>
-                        <td class="px-5 py-3 text-right font-mono font-medium">{{ $m($i->amount) }}</td>
+                        <td class="px-5 py-3 text-right font-mono font-medium">{{ $m($i->amount) }}@if ($i->taxable_amount !== null)<span class="block text-xs font-normal text-slate-500">Taxable {{ $m($i->taxable_amount) }}</span>@endif</td>
                         <td class="px-5 py-3 text-slate-500">{{ $source[$i->source] ?? $i->source }}@if ($i->import_batch_id) <a href="{{ route('pay-inputs.import.show', $i->import_batch_id) }}" class="text-brand-700 hover:underline">#{{ $i->import_batch_id }}</a>@endif
                             <span class="block text-xs">{{ $i->entered_by_name ?? 'System' }} · {{ $i->updated_at->format('d M Y H:i') }}</span></td>
                         <td class="px-5 py-3 text-right">

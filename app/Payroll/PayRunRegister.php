@@ -75,14 +75,19 @@ final class PayRunRegister
                 if (! $l['applies']) {
                     continue;
                 }
+                $notPaid = ! ($l['paid'] ?? true); // kept in its own column: it is not part of Gross or Net pay
                 if ($mode === 'item') {
                     $key = $l['code'];
-                    $label = $l['code'];
+                    $label = $l['code'].($l['type'] === 'non_cash' ? ' (non cash)' : '');
                     $sort = [$l['group']['order'] ?? 999, $l['order'], $l['code']];
                 } else {
                     $key = (string) ($l['group']['id'] ?? 0);
                     $label = $l['group']['name'] ?? 'No group';
                     $sort = [$l['group']['order'] ?? 999, 0, $label];
+                }
+                if ($notPaid) {
+                    $key .= '|not_paid';
+                    $label .= ' (not paid)';
                 }
                 $cols[$key] ??= ['label' => $label, 'sort' => $sort];
                 $per[$idx][$key] = Decimal::add($per[$idx][$key] ?? '0', $l['amount']);

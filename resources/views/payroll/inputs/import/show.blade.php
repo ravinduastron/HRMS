@@ -78,7 +78,7 @@ $open = $batch->period?->isOpen();
                 <p class="text-xs text-slate-500">{{ $d['employee_no'] ?? '' }}</p>
             </td>
             <td class="px-5 py-3 font-mono text-xs">{{ $d['component_code'] ?? '' }}</td>
-            <td class="px-5 py-3 text-right font-mono">{{ $m($d['amount'] ?? null) }}</td>
+            <td class="px-5 py-3 text-right font-mono">{{ $m($d['amount'] ?? null) }}@if (($d['taxable'] ?? null) !== null)<span class="block text-xs text-slate-500">Taxable {{ $m($d['taxable']) }}</span>@endif</td>
             <td class="px-5 py-3">
                 <x-badge :color="$rowColor[$r->status] ?? 'slate'">{{ ucfirst($r->status) }}</x-badge>
                 @foreach ($r->errors ?? [] as $e)<p class="mt-1 text-xs text-red-700">{{ $e }}</p>@endforeach

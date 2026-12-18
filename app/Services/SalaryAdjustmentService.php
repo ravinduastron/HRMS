@@ -47,7 +47,7 @@ class SalaryAdjustmentService
     /**
      * The salary of each employee as it stands on $date, and the first LATER salary change.
      *
-     * @return array<int, array{lines: array<int, array{amount: ?string}>, later: ?string}> employee id => ...
+     * @return array<int, array{lines: array<int, array{amount: ?string, taxable: ?string}>, later: ?string}> employee id => ...
      */
     public function salaryAt(array $employeeIds, Carbon $date): array
     {
@@ -68,7 +68,10 @@ class SalaryAdjustmentService
         $owner = $versions->pluck('employee_id', 'id');
         foreach ($owner->keys()->chunk(500) as $ids) {
             EmployeeSalaryLine::whereIn('employee_salary_version_id', $ids->all())->get()->each(function ($l) use ($owner, &$out) {
-                $out[$owner[$l->employee_salary_version_id]]['lines'][$l->pay_component_id] = ['amount' => $l->amount !== null ? Decimal::round((string) $l->amount, 2) : null];
+                $out[$owner[$l->employee_salary_version_id]]['lines'][$l->pay_component_id] = [
+                    'amount' => $l->amount !== null ? Decimal::round((string) $l->amount, 2) : null,
+                    'taxable' => $l->taxable_amount !== null ? Decimal::round((string) $l->taxable_amount, 2) : null,
+                ];
             });
         }
 
@@ -78,7 +81,7 @@ class SalaryAdjustmentService
     /* ------------------------------ staging ------------------------------ */
 
     /**
-     * @param  array<int, array{row?: ?int, employee_no: string, component: string, mode_raw: string, value_raw: string}>  $entries
+     * @param  array<int, array{row?: ?int, employee_no: string, component: string, mode_raw: string, value_raw: string, taxable_raw?: string}>  $entries
      * @param  bool  $skipMissing  screen entry: combinations where the employee has no such component are left out (and counted) instead of being errors
      */
     public function stage(Scheme $scheme, Carbon $date, string $reason, string $source, ?string $fileName, array $entries, User $by, bool $skipMissing = false, array $notes = []): SalaryAdjustmentBatch
@@ -173,7 +176,7 @@ class SalaryAdjustmentService
             throw ValidationException::withMessages(['file' => 'These columns are missing: '.implode(', ', $parsed['missing']).'. Download the template again.']);
         }
         if (! $parsed['entries']) {
-            throw ValidationException::withMessages(['file' => 'No row has a Mode and a Value. Fill in at least one row.']);
+            throw ValidationException::withMessages(['file' => 'No row has a Mode and a Value (or Taxable value). Fill in at least one row.']);
         }
 
         $notes = [];
@@ -240,18 +243,33 @@ class SalaryAdjustmentService
             $errors[] = "{$code} is not a pay component that carries an amount (fixed or variable).";
         }
 
+        // The amount, the fixed taxable amount, or both. The same mode applies to the two.
+        $valueRaw = trim((string) ($e['value_raw'] ?? ''));
+        $taxableRaw = trim((string) ($e['taxable_raw'] ?? ''));
+        $changesAmount = $valueRaw !== '' || $taxableRaw === '';
+
         $mode = SalaryAdjustment::mode((string) ($e['mode_raw'] ?? ''));
-        $value = null;
+        $value = $taxableValue = null;
         if ($mode === null) {
             $errors[] = 'Mode must be Increment amount, Increment portion or New salary.';
         } else {
-            $value = SalaryAdjustment::value($mode, (string) ($e['value_raw'] ?? ''));
-            if ($value === null) {
-                $errors[] = SalaryAdjustment::valueHelp($mode);
+            if ($changesAmount) {
+                $value = SalaryAdjustment::value($mode, $valueRaw);
+                if ($value === null) {
+                    $errors[] = SalaryAdjustment::valueHelp($mode);
+                }
+            }
+            if ($taxableRaw !== '') {
+                $taxableValue = SalaryAdjustment::value($mode, $taxableRaw);
+                if ($taxableValue === null) {
+                    $errors[] = 'Taxable value: '.SalaryAdjustment::valueHelp($mode);
+                } elseif ($component && ! $component->allowsTaxableAmount()) {
+                    $errors[] = "{$code} does not take a fixed taxable amount (it is not taxable).";
+                }
             }
         }
 
-        $current = $new = null;
+        $current = $new = $currentTaxable = $newTaxable = null;
         if ($employee && $component) {
             $key = $employee->id.'|'.$component->id;
             if (isset($seen[$key])) {
@@ -267,6 +285,7 @@ class SalaryAdjustmentService
             } else {
                 $current = $line['amount'];
             }
+            $currentTaxable = $line['taxable'] ?? null;
 
             if ($later = $ctx['salary'][$employee->id]['later'] ?? null) {
                 $warnings[] = 'A later salary change exists from '.Carbon::parse($later)->format('d M Y').' and will not include this adjustment.';
@@ -276,17 +295,37 @@ class SalaryAdjustmentService
         if ($mode && $value !== null && $current !== null) {
             try {
                 $new = SalaryAdjustment::calculate($mode, $current, $value);
-                if (Decimal::cmp($new, $current) === 0) {
-                    $warnings[] = 'No change: the new amount equals the current amount.';
-                }
             } catch (FormulaException $ex) {
                 $errors[] = $ex->getMessage();
+            }
+        } elseif (! $changesAmount) {
+            $new = $current; // only the taxable amount changes
+        }
+        if ($mode && $taxableValue !== null && $current !== null) {
+            if ($currentTaxable === null && $mode !== 'new') {
+                $errors[] = 'There is no fixed taxable amount to increase. Use New salary to set one.';
+            } else {
+                try {
+                    $newTaxable = SalaryAdjustment::calculate($mode, $currentTaxable ?? '0', $taxableValue);
+                } catch (FormulaException $ex) {
+                    $errors[] = 'Taxable value: '.$ex->getMessage();
+                }
+            }
+        }
+        if (! $errors && $new !== null) {
+            $sameTaxable = $newTaxable === null || ($currentTaxable !== null && Decimal::cmp($newTaxable, $currentTaxable) === 0);
+            if (Decimal::cmp($new, $current) === 0 && $sameTaxable) {
+                $warnings[] = 'No change: the new amount equals the current amount.';
+            } elseif ($newTaxable === null && $currentTaxable !== null && Decimal::cmp($new, $current) !== 0) {
+                $warnings[] = 'The fixed taxable amount is not changed. Give a taxable value if it should change too.';
             }
         }
 
         $data = [
             'employee_id' => $employee?->id, 'employee_no' => $no, 'employee_name' => $employee ? ($employee->display_name ?? $employee->full_name) : null,
             'component_id' => $component?->id, 'component_code' => $component?->code ?? $code, 'mode' => $mode, 'value' => $value, 'current' => $current, 'new' => $errors ? null : $new,
+            // new_taxable null = the taxable amount is not touched
+            'taxable_value' => $taxableValue, 'current_taxable' => $currentTaxable, 'new_taxable' => $errors ? null : $newTaxable,
         ];
 
         return [$data, array_values(array_unique($errors)), $warnings, false];
@@ -321,8 +360,10 @@ class SalaryAdjustmentService
                     continue;
                 }
                 foreach ($group as $row) {
-                    $now = $salary[(int) $empId]['lines'][$row->data['component_id']]['amount'] ?? null;
-                    if ($now === null || Decimal::cmp($now, (string) $row->data['current']) !== 0) {
+                    $line = $salary[(int) $empId]['lines'][$row->data['component_id']] ?? null;
+                    $now = $line['amount'] ?? null;
+                    $taxableChanged = ($row->data['new_taxable'] ?? null) !== null && ($line['taxable'] ?? null) !== ($row->data['current_taxable'] ?? null);
+                    if ($now === null || Decimal::cmp($now, (string) $row->data['current']) !== 0 || $taxableChanged) {
                         $stale[] = $row->data['employee_no'];
                         break;
                     }
@@ -334,25 +375,33 @@ class SalaryAdjustmentService
 
             $applied = $unchanged = $changedEmployees = 0;
             foreach ($byEmployee as $empId => $group) {
-                $amounts = $meta = [];
+                $amounts = $taxables = $meta = [];
                 foreach ($group as $row) {
                     $d = $row->data;
-                    if (Decimal::cmp((string) $d['new'], (string) $d['current']) === 0) {
+                    $newTaxable = $d['new_taxable'] ?? null;
+                    $sameTaxable = $newTaxable === null || (($d['current_taxable'] ?? null) !== null && Decimal::cmp((string) $newTaxable, (string) $d['current_taxable']) === 0);
+                    if (Decimal::cmp((string) $d['new'], (string) $d['current']) === 0 && $sameTaxable) {
                         $unchanged++;
                         continue;
                     }
                     $amounts[$d['component_id']] = (string) $d['new'];
+                    if (! $sameTaxable) {
+                        $taxables[$d['component_id']] = (string) $newTaxable;
+                    }
                     $meta[$d['component_id']] = $d;
                 }
                 if (! $amounts) {
                     continue;
                 }
 
-                $version = $this->salary->setAmounts($employees[(int) $empId], $amounts, $date, "Adjustment #{$batch->id}: {$batch->reason}", $by);
+                $version = $this->salary->setAmounts($employees[(int) $empId], $amounts, $date, "Adjustment #{$batch->id}: {$batch->reason}", $by, $taxables);
                 foreach ($meta as $cid => $d) {
                     (new SalaryAdjustmentLine)->forceFill([
                         'salary_adjustment_batch_id' => $batch->id, 'employee_id' => (int) $empId, 'pay_component_id' => $cid,
                         'old_amount' => (string) $d['current'], 'new_amount' => (string) $d['new'], 'applied_version_id' => $version->id,
+                        // set only when the adjustment changed the taxable amount (old may be null: there was none)
+                        'old_taxable_amount' => isset($taxables[$cid]) ? ($d['current_taxable'] ?? null) : null,
+                        'new_taxable_amount' => $taxables[$cid] ?? null,
                     ])->save();
                     $applied++;
                 }
@@ -413,7 +462,9 @@ class SalaryAdjustmentService
                     throw ValidationException::withMessages(['reason' => 'An employee of this adjustment was not found, or is not in your schemes.']);
                 }
                 $amounts = $group->mapWithKeys(fn ($l) => [$l->pay_component_id => Decimal::round((string) $l->old_amount, 2)])->all();
-                $version = $this->salary->setAmounts($employee, $amounts, $date, "Rollback of adjustment #{$batch->id}: ".trim($reason), $by);
+                $taxables = $group->filter(fn ($l) => $l->new_taxable_amount !== null)
+                    ->mapWithKeys(fn ($l) => [$l->pay_component_id => $l->old_taxable_amount !== null ? Decimal::round((string) $l->old_taxable_amount, 2) : null])->all();
+                $version = $this->salary->setAmounts($employee, $amounts, $date, "Rollback of adjustment #{$batch->id}: ".trim($reason), $by, $taxables);
                 foreach ($group as $l) {
                     $l->forceFill(['rollback_version_id' => $version->id])->save();
                 }
@@ -449,14 +500,16 @@ class SalaryAdjustmentService
         $salary = $this->salaryAt($employees->pluck('id')->all(), $date);
 
         $rows = [[['Employee No', XlsxWriter::STYLE_HEADER], ['Name', XlsxWriter::STYLE_HEADER], ['Component', XlsxWriter::STYLE_HEADER],
-            ['Current amount', XlsxWriter::STYLE_HEADER], ['Mode', XlsxWriter::STYLE_HEADER], ['Value', XlsxWriter::STYLE_HEADER]]];
+            ['Current amount', XlsxWriter::STYLE_HEADER], ['Mode', XlsxWriter::STYLE_HEADER], ['Value', XlsxWriter::STYLE_HEADER],
+            ['Current taxable amount', XlsxWriter::STYLE_HEADER], ['Taxable value', XlsxWriter::STYLE_HEADER]]];
         foreach ($employees as $e) {
             foreach ($components as $c) {
                 $amount = $salary[$e->id]['lines'][$c->id]['amount'] ?? null;
                 if ($amount === null) {
                     continue;
                 }
-                $rows[] = [$e->employee_no, $e->display_name ?? $e->full_name, $c->code, $showCurrent ? (float) $amount : null, null, null];
+                $rows[] = [$e->employee_no, $e->display_name ?? $e->full_name, $c->code, $showCurrent ? (float) $amount : null, null, null,
+                    $showCurrent && ($t = $salary[$e->id]['lines'][$c->id]['taxable']) !== null ? (float) $t : null, null];
             }
         }
         $n = count($rows) - 1;
@@ -475,16 +528,17 @@ class SalaryAdjustmentService
             ['Increment amount: Value is added to the current amount. Use a minus sign to reduce (for example 2500 or -1000).'],
             ['Increment portion: Value is a percentage of the current amount, added to it (for example 10 for +10%, -5 for -5%).'],
             ['New salary: Value becomes the new amount (zero or more).'],
-            ['You can use a different mode on every row. A row with Mode and Value both empty is ignored. Amounts have up to 2 decimals, half up. The result may not be below 0.'],
+            ['Taxable value (taxable components only) changes the fixed taxable amount with the same Mode. It may be filled with or without Value. With no taxable amount yet, use New salary.'],
+            ['You can use a different mode on every row. A row with Mode, Value and Taxable value all empty is ignored. Amounts have up to 2 decimals, half up. The result may not be below 0.'],
             [''],
-            ['Do not rename or add columns, do not change Employee No or Component. The "Current amount" and "Name" columns are for your information only. Keep the "Info" sheet: the file only works for this scheme.'],
+            ['Do not rename or add columns, do not change Employee No or Component. The "Current amount", "Current taxable amount" and "Name" columns are for your information only. Keep the "Info" sheet: the file only works for this scheme.'],
         ];
         $info = [['scheme_id', $scheme->id], ['effective_from', $date->toDateString()], ['Scheme', $scheme->name]];
 
         return (new XlsxWriter)
             ->addSheet('Instructions', $help, ['widths' => [1 => 150]])
             ->addSheet('Adjustments', $rows, [
-                'widths' => [1 => 14, 2 => 32, 3 => 18, 4 => 16, 5 => 20, 6 => 16], 'textColumns' => [1, 3], 'freezeHeader' => true,
+                'widths' => [1 => 14, 2 => 32, 3 => 18, 4 => 16, 5 => 20, 6 => 16, 7 => 24, 8 => 16], 'textColumns' => [1, 3], 'freezeHeader' => true,
                 'validations' => [['sqref' => 'E2:E'.($n + 1), 'list' => self::SHEET_MODES, 'message' => 'Choose Increment amount, Increment portion or New salary.']],
             ])
             ->addSheet('Info', $info, ['widths' => [1 => 16, 2 => 30]])
