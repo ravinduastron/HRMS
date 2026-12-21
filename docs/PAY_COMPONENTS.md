@@ -40,6 +40,12 @@ Run `php artisan migrate` (2028_08_01_000000_add_taxable_amounts).
 * **Fixed taxable amount**: for taxable components whose amount is typed in (fixed, variable, entered each period). It replaces the
   taxable percentage. Empty = use the percentage. Where to enter it: component default (fixed only), salary structure, employee
   salary, pay inputs (screen and Excel "CODE TAXABLE" column), manual pay run lines, salary adjustments (screen and Excel "Taxable value").
+  * Run `php artisan migrate` (2028_09_10_000000_add_taxable_basis_to_pay_component_versions). On the component form ("Taxable income" ticked, method
+    fixed, variable or entered each period) a radio chooses **Percentage of the amount** (Tax treatment and Taxable percentage) or **Fixed taxable
+    amount**. For a fixed component the second shows Tax treatment and Default taxable amount (required); choosing Percentage clears that default.
+    For a variable or entered-each-period component there is no default: the taxable amount is typed with each employee's amount (salary, pay inputs)
+    and the taxable percentage still applies where none is typed. The choice is stored on the version as `taxable_basis`; existing versions with a
+    default taxable amount became "amount", all others "percentage". The pay run is unchanged: a typed taxable amount wins, otherwise the percentage.
   * The component / structure default is copied to the employee when assigned or added, like the amount.
   * One typed for a period wins over the salary's. It is used as typed.
   * The salary's taxable amount follows the line's rate basis and proration (a daily rate has a daily taxable amount).

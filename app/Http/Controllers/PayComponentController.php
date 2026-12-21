@@ -77,7 +77,7 @@ class PayComponentController extends Controller
         $v = $latest ? array_merge($this->defaults(), $latest->only([
             'calc_method', 'default_amount', 'percentage_rate', 'percentage_of', 'formula', 'rounding_mode', 'rounding_dp',
             'epf_applicable', 'msps_applicable', 'etf_applicable', 'tax_applicable', 'ot_base', 'proration', 'payment_timing', 'pay_cycle_rule', 
-            'tax_treatment', 'taxable_percentage', 'default_taxable_amount',
+            'tax_treatment', 'taxable_percentage', 'taxable_basis', 'default_taxable_amount',
         ])) : $this->defaults();
         $v['effective_from'] = max(today(), $latest?->effective_from->copy()->addDay() ?? today())->toDateString();
         $v['change_note'] = '';
@@ -246,7 +246,10 @@ class PayComponentController extends Controller
                         $fail('A component supplied by another module (loans...) cannot be Not Paid.');
                     }
                 }],
-            'default_taxable_amount' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
+            'taxable_basis' => ['nullable', Rule::in(['percentage', 'amount'])],
+            // Choosing "Fixed taxable amount" on a taxable fixed component means the default amount is needed
+            'default_taxable_amount' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99',
+                Rule::requiredIf(fn () => request()->input('taxable_basis') === 'amount' && request()->boolean('tax_applicable') && request()->input('calc_method') === 'fixed')],
             'pay_cycle_rule' => ['required', Rule::in(['every_period', 'first_period', 'last_period'])],
             'tax_treatment' => ['nullable', Rule::in(['regular', 'lump_sum', 'dividend'])],
             'taxable_percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
@@ -258,6 +261,8 @@ class PayComponentController extends Controller
     {
         $m = $d['calc_method'];
         $paid = $d['payment_timing'] !== 'not_paid'; // Not Paid counts only for tax
+        // A fixed taxable amount is possible only on a taxable component whose amount is typed in (fixed, variable, entered each period)
+        $amountBasis = $request->boolean('tax_applicable') && in_array($m, \App\Models\PayComponent::TAXABLE_AMOUNT_METHODS, true) && ($d['taxable_basis'] ?? 'percentage') === 'amount';
 
         return [
             'effective_from' => Carbon::parse($d['effective_from'])->toDateString(),
@@ -267,12 +272,16 @@ class PayComponentController extends Controller
             'percentage_of' => $m === 'percentage' ? array_values($d['percentage_of'] ?? []) : null,
             'formula' => $m === 'formula' ? trim($d['formula'] ?? '') : null,
             'rounding_mode' => $d['rounding_mode'], 'rounding_dp' => $d['rounding_dp'],
-            'default_taxable_amount' => $m === 'fixed' && $request->boolean('tax_applicable') ? ($d['default_taxable_amount'] ?? null) : null,
+            // The default taxable amount (fixed components only) is kept only when "Fixed taxable amount" was chosen; with "Percentage" it is cleared
+            'taxable_basis' => $amountBasis ? 'amount' : 'percentage',
+            'default_taxable_amount' => $m === 'fixed' && $amountBasis ? ($d['default_taxable_amount'] ?? null) : null,
             'epf_applicable' => $paid && $request->boolean('epf_applicable'), 'msps_applicable' => $paid && $request->boolean('msps_applicable'),
             'etf_applicable' => $paid && $request->boolean('etf_applicable'),
             'tax_applicable' => $request->boolean('tax_applicable'), 'ot_base' => $request->boolean('ot_base'),
             'proration' => $d['proration'], 'payment_timing' => $d['payment_timing'], 'pay_cycle_rule' => $d['pay_cycle_rule'],
-            'tax_treatment' => $d['tax_treatment'] ?? 'regular', 'taxable_percentage' => $d['taxable_percentage'] ?? 100,
+            // Hidden when the component is not taxable: stored as the neutral values
+            'tax_treatment' => $request->boolean('tax_applicable') ? ($d['tax_treatment'] ?? 'regular') : 'regular',
+            'taxable_percentage' => $request->boolean('tax_applicable') ? ($d['taxable_percentage'] ?? 100) : 100,
             'change_note' => $d['change_note'] ?? null,
         ];
     }
@@ -284,7 +293,7 @@ class PayComponentController extends Controller
             'percentage_of' => [], 'formula' => '', 'rounding_mode' => 'half_up', 'rounding_dp' => 2,
             'epf_applicable' => false, 'msps_applicable' => false, 'etf_applicable' => false, 'tax_applicable' => false, 'ot_base' => false,
             'proration' => 'none', 'payment_timing' => 'regular', 'pay_cycle_rule' => 'every_period', 'change_note' => '', 
-            'tax_treatment' => 'regular', 'taxable_percentage' => 100, 'default_taxable_amount' => null,
+            'tax_treatment' => 'regular', 'taxable_percentage' => 100, 'taxable_basis' => 'percentage', 'default_taxable_amount' => null,
         ];
     }
 }

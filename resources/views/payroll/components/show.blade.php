@@ -67,7 +67,8 @@ $yes = fn ($b) => $b ? 'Yes' : 'No';
                 <dt class="text-slate-500">Tax treatment</dt>
                 <dd class="mt-0.5 font-medium text-slate-900">{{ $cur->tax_applicable ? ['lump_sum' => 'Lump sum', 'dividend' => 'Dividend (final tax)'][$cur->tax_treatment] ?? 'Regular' : 'Not taxable' }}
                     @if ($cur->tax_applicable && (float) $cur->taxable_percentage < 100) · {{ rtrim(rtrim((string) $cur->taxable_percentage, '0'), '.') }}% taxable @endif
-                    @if ($cur->tax_applicable && $cur->default_taxable_amount !== null)<span class="block text-xs font-normal text-slate-500">Default taxable amount {{ number_format($cur->default_taxable_amount, 2) }}</span>@endif</dd>
+                    @if ($cur->tax_applicable && $cur->default_taxable_amount !== null)<span class="block text-xs font-normal text-slate-500">Default taxable amount {{ number_format($cur->default_taxable_amount, 2) }}</span>
+                    @elseif ($cur->tax_applicable && ($cur->taxable_basis ?? 'percentage') === 'amount')<span class="block text-xs font-normal text-slate-500">Fixed taxable amount, entered with each employee's amount</span>@endif</dd>
             </div>
             @if ($cur->payment_timing === 'not_paid')
             <div>

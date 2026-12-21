@@ -16,6 +16,7 @@ $groupMap = ($groups ?? collect())->map(fn ($g) => ['id' => $g->id, 'name' => $g
         code: @js($creating ? old('code', '') : $payComponent->code),
         type: @js(old('type', 'earning')),
         taxable: @js($flag('tax_applicable')),
+        taxBasis: @js(old('taxable_basis', $v['taxable_basis'] ?? (($v['default_taxable_amount'] ?? null) !== null ? 'amount' : 'percentage'))),
         timing: @js(old('payment_timing', $v['payment_timing'])),
         group: @js((string) old('pay_component_group_id', '')),
         groups: @js($groupMap),
@@ -171,21 +172,33 @@ $groupMap = ($groups ?? collect())->map(fn ($g) => ['id' => $g->id, 'name' => $g
                 @endforeach
             </div>
             <div class="mt-5 grid gap-5 sm:grid-cols-2">
-                <div class="space-y-1.5">
-                    <label for="tax_treatment" class="{{ $label }}">Tax treatment (when taxable)</label>
+                {{-- Methods whose amount is typed in (fixed, variable, entered each period) can use a fixed taxable amount instead of the percentage.
+                     Fixed: a default one is set here. Variable / entered each period: it is typed with each employee's amount (salary, pay inputs). --}}
+                <fieldset x-show="taxable && ['fixed', 'variable', 'input'].includes(method)" x-cloak class="sm:col-span-2">
+                    <legend class="{{ $label }}">Taxable part of the amount</legend>
+                    <div class="mt-2 flex flex-wrap gap-x-6 gap-y-2">
+                        <label class="flex items-center gap-2 text-sm text-slate-700"><input type="radio" name="taxable_basis" value="percentage" x-model="taxBasis" class="size-4 accent-brand-700"> Percentage of the amount</label>
+                        <label class="flex items-center gap-2 text-sm text-slate-700"><input type="radio" name="taxable_basis" value="amount" x-model="taxBasis" class="size-4 accent-brand-700"> Fixed taxable amount</label>
+                    </div>
+                    @error('taxable_basis')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                </fieldset>
+                <div class="space-y-1.5" x-show="taxable" x-cloak>
+                    <label for="tax_treatment" class="{{ $label }}">Tax treatment</label>
                     <select id="tax_treatment" name="tax_treatment" class="{{ $field }}">
                         <option value="regular" @selected(old('tax_treatment', $v['tax_treatment'] ?? 'regular' )==='regular' )>Regular pay (monthly tax table)</option>
                         <option value="lump_sum" @selected(old('tax_treatment', $v['tax_treatment'] ?? 'regular' )==='lump_sum' )>Lump sum, such as a bonus or incentive (lump-sum tax table)</option>
                         <option value="dividend" @selected(old('tax_treatment', $v['tax_treatment'] ?? 'regular' )==='dividend' )>Dividend (final withholding tax, flat dividend rate)</option>
                     </select>
                 </div>
-                <x-input name="taxable_percentage" type="number" step="0.01" min="0" max="100" label="Taxable percentage" :value="old('taxable_percentage', $v['taxable_percentage'] ?? 100)"
-                    hint="The share of the amount that is taxable. 100 = all of it, 50 = half." />
-                <div x-show="method === 'fixed' && taxable" x-cloak>
-                    <x-input name="default_taxable_amount" type="number" step="0.01" min="0" label="Default taxable amount" :value="old('default_taxable_amount', $v['default_taxable_amount'] ?? null)"
-                        hint="A fixed taxable value, used instead of the percentage. Empty = use the percentage." />
+                <div x-show="taxable && !(method === 'fixed' && taxBasis === 'amount')" x-cloak>
+                    <x-input name="taxable_percentage" type="number" step="0.01" min="0" max="100" label="Taxable percentage" :value="old('taxable_percentage', $v['taxable_percentage'] ?? 100)"
+                        hint="The share of the amount that is taxable. 100 = all of it, 50 = half." />
                 </div>
-                <p x-show="taxable && (method === 'variable' || method === 'input')" x-cloak class="text-sm text-slate-500 sm:pt-7">A fixed taxable amount can be entered with each employee's amount (pay inputs, salary).</p>
+                <div x-show="taxable && method === 'fixed' && taxBasis === 'amount'" x-cloak>
+                    <x-input name="default_taxable_amount" type="number" step="0.01" min="0" label="Default taxable amount" :value="old('default_taxable_amount', $v['default_taxable_amount'] ?? null)"
+                        hint="The taxable value, used instead of the percentage. It is copied to employees with the amount and can be changed per employee." />
+                </div>
+                <p x-show="taxable && taxBasis === 'amount' && (method === 'variable' || method === 'input')" x-cloak class="text-sm text-slate-500 sm:pt-7">The fixed taxable amount is entered with each employee's amount (salary, pay inputs). Where none is entered, the taxable percentage applies.</p>
             </div>
             <div class="mt-5 grid gap-5 sm:grid-cols-3">
                 <div class="space-y-1.5">
