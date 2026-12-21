@@ -74,6 +74,11 @@ return [
         'salary-adjustments.import'   => 'Download the Excel sheet, upload salary adjustments, apply and discard those uploads',
         'salary-adjustments.rollback' => 'Roll back an applied salary adjustment',
     ],
+    'Salary setup' => [
+        'salary-setup.view'   => 'View bulk salary set-ups (of your schemes; amounts masked, "Show amounts" needs the salary reveal permission)',
+        'salary-setup.manage' => 'Assign a structure to many employees on screen (employees with no salary yet), apply and discard those set-ups',
+        'salary-setup.import' => 'Download the Excel sheet, upload initial salary structures and amounts, apply and discard those uploads',
+    ],
     'Statutory' => [
         'statutory.view'           => 'View tax tables, contribution rates and employee rates',
         'statutory.manage'         => 'Add tax table versions and EPF / MSPS / ETF rate versions (also needs all-scheme access)',

@@ -138,8 +138,12 @@ class EmployeeSalaryService
 
     /* ------------------------------ changes ------------------------------ */
 
-    /** Assign a structure: copies its components (replacing everything the employee had from that date). Pay rules are kept. */
-    public function assign(Employee $employee, SalaryStructure $structure, Carbon $date, string $note, User $by): EmployeeSalaryVersion
+    /**
+     * Assign a structure: copies its components (replacing everything the employee had from that date). Pay rules are kept.
+     * $amounts (component id => amount) and $taxables (component id => fixed taxable amount) give starting values instead of the structure's defaults
+     * (bulk salary set-up); amounts only for components that carry an amount, taxable amounts only for components that take one.
+     */
+    public function assign(Employee $employee, SalaryStructure $structure, Carbon $date, string $note, User $by, array $amounts = [], array $taxables = []): EmployeeSalaryVersion
     {
         if (! $structure->is_active) {
             throw ValidationException::withMessages(['structure_id' => 'That structure is inactive.']);
@@ -164,10 +168,16 @@ class EmployeeSalaryService
                 $default = $l->default_amount ?? $c->latestVersion()->default_amount;
                 $amount = $default !== null ? Decimal::round(Decimal::make((string) $default), 2) : null;
             }
+            if ($this->isFixed($c) && isset($amounts[$c->id]) && trim((string) $amounts[$c->id]) !== '') {
+                $amount = Decimal::round(Decimal::make(trim((string) $amounts[$c->id])), 2);
+            }
             $taxable = null; // copied like the amount: the structure's value, else (fixed components) the component's default
             if ($c->allowsTaxableAmount() && ! $this->isVariable($c)) {
                 $t = $l->default_taxable_amount ?? $c->latestVersion()->default_taxable_amount;
                 $taxable = $t !== null ? Decimal::round(Decimal::make((string) $t), 2) : null;
+                if (isset($taxables[$c->id]) && trim((string) $taxables[$c->id]) !== '') {
+                    $taxable = Decimal::round(Decimal::make(trim((string) $taxables[$c->id])), 2);
+                }
             }
             $lines[$c->id] = ['taxable' => $taxable, 'amount' => $amount, 'source' => 'structure', 'basis' => $this->isFixed($c) ? ($l->rate_basis ?: 'monthly') : 'monthly']; // change the basis per employee afterwards
         }
