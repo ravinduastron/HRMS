@@ -17,6 +17,8 @@
     <x-card>@include('payroll.inputs._picker', ['action' => route('pay-inputs.history')])</x-card>
 
     @if ($period)
+        @include('payroll.inputs._totals', ['labels' => $codes, 'm' => fn ($v) => \App\Payroll\Statutory\Format::money((string) $v)])
+
         <x-card :padding="false">
             <form method="GET" class="grid gap-3 border-b border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-4">
                 <input type="hidden" name="scheme" value="{{ $period->scheme_id }}"><input type="hidden" name="period" value="{{ $period->id }}">

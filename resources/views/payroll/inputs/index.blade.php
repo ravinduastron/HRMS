@@ -31,13 +31,7 @@
             <x-alert type="info">This pay period is {{ strtolower(\App\Models\PayPeriod::STATUSES[$period->status]) }}, so its inputs cannot be changed.@can('pay-periods.reopen') @if ($period->status === 'closed')It can be reopened under Pay periods.@endif @endcan</x-alert>
         @endunless
 
-        @if ($totals)
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                @foreach ($totals as $cid => $t)
-                    <x-stat-card :label="$codes[$cid] ?? 'Component'" :value="$m($t['sum'])" :delta="$t['count'].' '.\Illuminate\Support\Str::plural('employee', $t['count'])" />
-                @endforeach
-            </div>
-        @endif
+        @include('payroll.inputs._totals', ['labels' => $codes, 'm' => $m])
 
         <x-card :padding="false">
             <form method="GET" class="grid gap-3 border-b border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-6">

@@ -57,12 +57,17 @@ class PayComponent extends Model
             ->first(fn ($v) => $v->approval_status === 'approved' && $v->effective_from->lte($date));
     }
 
-    /** Can a fixed taxable amount be entered? Taxable and amount-carrying, in the version in force on $date (else the newest). */
+    /**
+     * Can a fixed taxable amount be entered (on screens, in the Excel sheets, in salary set-up)? Only when the component is taxable, carries an amount
+     * AND its taxable part is set to "Fixed taxable amount". A component whose taxable part is a percentage gets no taxable input: the percentage is used.
+     * Looks at the version in force on $date (else the newest).
+     */
     public function allowsTaxableAmount(?Carbon $date = null): bool
     {
         $v = ($date ? $this->current($date) : null) ?? $this->latestVersion();
 
-        return $v !== null && $v->tax_applicable && in_array($v->calc_method, self::TAXABLE_AMOUNT_METHODS, true);
+        return $v !== null && $v->tax_applicable && in_array($v->calc_method, self::TAXABLE_AMOUNT_METHODS, true)
+            && ($v->taxable_basis ?? 'percentage') === 'amount';
     }
 
     /** The newest approved version, even if it starts in the future. */

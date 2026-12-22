@@ -59,15 +59,15 @@ class PayInputImportController extends Controller
         $batch->load('period');
         $rows = $batch->rows()->when($status, fn($q, $s) => $q->where('status', $s))->paginate(40)->withQueryString();
 
+        // Totals cover every valid / applied row of the upload, not only the page being shown.
         $totals = [];
-        foreach ($rows as $r) {
-            if ($r->status == "valid") {
-                $i =  $r->data;
-                $totals[$i['component_code']] ??= ['sum' => '0', 'count' => 0];
-                $totals[$i['component_code']]['sum'] = Decimal::add($totals[$i['component_code']]['sum'], (string) $i['amount']);
-                $totals[$i['component_code']]['count']++;
-            }
+        foreach ($batch->rows()->whereIn('status', ['valid', 'applied'])->cursor() as $r) { // staged uploads hold 'valid' rows, applied ones 'applied'
+            $i = $r->data;
+            $totals[$i['component_code']] ??= ['sum' => '0', 'count' => 0];
+            $totals[$i['component_code']]['sum'] = Decimal::add($totals[$i['component_code']]['sum'], (string) $i['amount']);
+            $totals[$i['component_code']]['count']++;
         }
+        ksort($totals);
 
         return view('payroll.inputs.import.show', [
             'batch' => $batch,

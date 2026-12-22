@@ -156,7 +156,21 @@ class PayInputController extends Controller
                 ->orderByDesc('id')->paginate(40)->withQueryString()
             : null;
 
-        return view('payroll.inputs.history', $pick + ['entries' => $entries, 'components' => $this->service->components()]);
+        // Cards: what each component adds up to in this pay period right now (the log below shows how it got there).
+        $totals = [];
+        if ($period) {
+            $current = PayInput::where('pay_period_id', $period->id)->when($request->query('component'), fn ($q, $c) => $q->where('pay_component_id', $c))->get(['pay_component_id', 'amount']);
+            foreach ($current as $i) {
+                $totals[$i->pay_component_id] ??= ['sum' => '0', 'count' => 0];
+                $totals[$i->pay_component_id]['sum'] = Decimal::add($totals[$i->pay_component_id]['sum'], (string) $i->amount);
+                $totals[$i->pay_component_id]['count']++;
+            }
+        }
+
+        return view('payroll.inputs.history', $pick + [
+            'entries' => $entries, 'components' => $this->service->components(), 'totals' => $totals,
+            'codes' => PayComponent::whereIn('id', array_keys($totals))->pluck('code', 'id'),
+        ]);
     }
 
     /** One employee row of the entry form (also returned by the "Add employees" popup). */

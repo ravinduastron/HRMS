@@ -43,13 +43,7 @@ $open = $batch->period?->isOpen();
     <x-stat-card label="With errors" :value="number_format($batch->error_rows)" :trend="$batch->error_rows ? 'down' : 'up'" :delta="$batch->error_rows ? 'These are skipped' : null" />
     <x-stat-card label="Changed when applied" :value="number_format($batch->applied_rows)" :delta="$batch->status === 'applied' ? $batch->unchanged_rows.' unchanged' : ($warningRows ? $warningRows.' rows have notes' : null)" trend="down" />
 </div>
-@if ($totals)
-<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-6">
-    @foreach ($totals as $cid => $t)
-    <x-stat-card :label="$cid" :value="$m($t['sum'])" :delta="$t['count'].' '.\Illuminate\Support\Str::plural('employee', $t['count'])" />
-    @endforeach
-</div>
-@endif
+@include('payroll.inputs._totals', ['labels' => array_combine(array_keys($totals), array_keys($totals)), 'class' => 'mb-6'])
 
 <x-card title="Rows" :padding="false">
     <x-slot:actions>

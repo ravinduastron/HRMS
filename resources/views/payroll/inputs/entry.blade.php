@@ -35,6 +35,31 @@ $variable = $payComponent?->latestVersion()?->calc_method === 'variable';
     @if ($hidden > 0)<x-alert type="info">{{ $hidden }} payroll employee(s) of this scheme do not have {{ $payComponent->code }} on their salary at the end of this period, so they are not listed. @can('pay-inputs.manage')Use "Add employees" to include them for this pay period only.@endcan</x-alert>@endif
 
     <div x-data="payInputEntry(@js($cfg))" class="space-y-6">
+        {{-- Live cards: they follow what is typed below (an empty or invalid box counts as the saved value). Same look as <x-stat-card>. --}}
+        @php $card = 'block rounded-lg border border-slate-200 bg-white p-5 shadow-xs'; @endphp
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="{{ $card }}">
+                <p class="text-sm text-slate-500">{{ $payComponent->code }} total</p>
+                <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900" x-text="'Rs ' + money(sum(rows))"></p>
+                <p class="mt-1 text-xs text-emerald-600" x-text="withAmount(rows) + ' of ' + rows.length + ' employees have an amount'"></p>
+            </div>
+            <div class="{{ $card }}" x-show="filtered.length !== rows.length" x-cloak>
+                <p class="text-sm text-slate-500">Shown total</p>
+                <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900" x-text="'Rs ' + money(sum(filtered))"></p>
+                <p class="mt-1 text-xs text-emerald-600" x-text="filtered.length + ' employees match the filters'"></p>
+            </div>
+            <div class="{{ $card }}">
+                <p class="text-sm text-slate-500">Saved total</p>
+                <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900" x-text="'Rs ' + money(savedTotal)"></p>
+                <p class="mt-1 text-xs" :class="dirtyCount ? 'text-amber-700' : 'text-emerald-600'" x-text="dirtyCount ? dirtyCount + ' change(s) not saved yet' : 'Nothing waiting to be saved'"></p>
+            </div>
+            <div class="{{ $card }}">
+                <p class="text-sm text-slate-500">New employees</p>
+                <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900" x-text="newCount"></p>
+                <p class="mt-1 text-xs text-emerald-600">Joined after {{ \Illuminate\Support\Carbon::parse($cutoff)->format('d M Y') }}</p>
+            </div>
+        </div>
+
         <form method="POST" action="{{ route('pay-inputs.entry.save') }}">
             @csrf
             <input type="hidden" name="period" value="{{ $period->id }}"><input type="hidden" name="component" value="{{ $payComponent->id }}">
@@ -81,14 +106,6 @@ $variable = $payComponent?->latestVersion()?->calc_method === 'variable';
                     <span class="mr-1 inline-block size-2.5 rounded-sm bg-emerald-200 align-middle"></span>Highlighted rows are new employees: they joined after {{ \Illuminate\Support\Carbon::parse($cutoff)->format('d M Y') }}, the end of the previous pay period.
                 </p>
 
-                <div class="flex flex-wrap items-center justify-end gap-x-8 gap-y-1 border-b border-slate-200 px-5 py-3 text-sm">
-                    <p x-show="filtered.length !== rows.length" x-cloak class="text-slate-600">
-                        Shown total: <span class="font-mono font-medium text-slate-900" x-text="'Rs ' + money(sum(filtered))"></span>
-                    </p>
-                    <p class="text-slate-600">
-                        Total amount: <span class="font-mono text-base font-semibold text-slate-900" x-text="'Rs ' + money(sum(rows))"></span>
-                    </p>
-                </div>
                 <x-table>
                     <x-slot:head>
                         <tr>
@@ -254,6 +271,10 @@ $variable = $payComponent?->latestVersion()?->calc_method === 'variable';
                     return this.valid(v) ? Math.round(Number(this.clean(v)) * 100) : 0;
                 },
                 sum(rows) { return rows.reduce((t, r) => t + this.cents(r), 0); },
+                // employees that have an amount, typed or already saved
+                withAmount(rows) { return rows.filter((r) => this.valid(r.amount) || this.valid(r.orig)).length; },
+                // the total as saved, ignoring what is typed
+                get savedTotal() { return this.rows.reduce((t, r) => t + (this.valid(r.orig) ? Math.round(Number(this.clean(r.orig)) * 100) : 0), 0); },
                 money(c) { return (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
                 get bulkValid() {
                     return this.valid(this.bulk);
