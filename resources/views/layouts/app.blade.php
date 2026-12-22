@@ -28,5 +28,6 @@
         </div>
     </main>
     <x-toast-container />
+    <x-confirm-dialog />
 </body>
 </html>

@@ -229,4 +229,37 @@ Alpine.store('toasts', {
 window.toast = (message, type = 'success', options = {}) => Alpine.store('toasts').add({ message, type, ...options });
 window.addEventListener('toast', (e) => Alpine.store('toasts').add(e.detail));
 
+/*
+ * Styled confirm dialog: the replacement for the browser's native confirm(). Mounted once by <x-confirm-dialog> in the layout.
+ * Resolves true (confirmed) or false (cancelled, Escape or backdrop click):
+ *   if (!(await window.confirmDialog({ title: 'Remove it?', message: 'This cannot be undone.', confirm: 'Remove' }))) return;
+ * Options: title, message, confirm (button label), cancel (button label), variant ('danger' default, or 'primary').
+ * For a plain form/button that submits to a route, prefer <x-confirm-action> (resources/views/components/confirm-action.blade.php).
+ */
+Alpine.store('confirm', {
+    open: false,
+    title: '',
+    message: '',
+    confirm: 'Confirm',
+    cancel: 'Cancel',
+    variant: 'danger',
+    resolver: null,
+
+    ask({ title = 'Are you sure?', message = '', confirm = 'Confirm', cancel = 'Cancel', variant = 'danger' } = {}) {
+        this.resolver?.(false); // a dialog that is still open is cancelled by a newer one
+        Object.assign(this, { title, message, confirm, cancel, variant, open: true });
+
+        return new Promise((resolve) => (this.resolver = resolve));
+    },
+
+    answer(ok) {
+        const resolve = this.resolver;
+        this.resolver = null;
+        this.open = false;
+        resolve?.(ok);
+    },
+});
+
+window.confirmDialog = (options) => Alpine.store('confirm').ask(options);
+
 Alpine.start();

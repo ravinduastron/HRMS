@@ -22,6 +22,21 @@ Run inline from the shell: `php artisan mihcm:sync-employees`
   `mihcm.max_missing_percent` (default 50%), in which case nothing is deactivated and the run shows a warning.
 * NIC values are masked in sync changes and in the audit log (config/mihcm.php hidden_fields, Employee::$auditHidden).
 
+## TIN number
+* Employment tab > "Tax identification number (TIN)". Needs the `employees.tin` permission (view and edit); without it the card is hidden and the route returns 403.
+* Stored in `employees.tin_no` (migration `2028_10_01_...`). MiHCM does not send it, so the sync never overwrites it. Masked in the audit log.
+* After deploying: `php artisan migrate` then `php artisan db:seed --class=AccessControlSeeder` (Super Admin gets the permission; give it to other roles under Users > Roles).
+
+## Rejoined employees (same NIC)
+A person who leaves and rejoins gets a new employee record. Every profile whose NIC matches another record shows a notice above the tabs listing
+the other records (employee no, linked to that profile, Current / Previous employment, joined and last working dates).
+Old (912345678V) and new (199123405678) NIC formats are treated as the same NIC. Records in schemes the user cannot see are not listed.
+"Previous" = removed/inactive in MiHCM, or last working day passed.
+
+## Confirm dialogs
+Never use the browser's confirm(). For a button that submits to a route use `<x-confirm-action>`; for scripts use
+`await window.confirmDialog({ title, message, confirm, variant })` (resolves true/false, mounted by `<x-confirm-dialog>` in the layout).
+
 ## Adding bank / salary later
 Create `employee_bank_accounts` / `employee_salaries` with `employee_id` FK -> employees.id (never employee_no),
 add the relationship on Employee, create `employees/tabs/_bank.blade.php`, and set 'ready' => true for the tab in

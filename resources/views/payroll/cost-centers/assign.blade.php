@@ -32,8 +32,12 @@
         </form>
     </x-card>
 
-    <form method="POST" action="{{ route('cost-centers.assign.store') }}" x-data="{ all: false }"
-        @submit="if (all && !confirm('Assign the cost center to ALL {{ $employees->total() }} employees matching the filters?')) $event.preventDefault()">
+    <form method="POST" action="{{ route('cost-centers.assign.store') }}" x-data="{ all: false, confirmed: false }"
+        @submit="if (all && !confirmed) {
+            $event.preventDefault();
+            confirmDialog({ title: 'Assign to all matching employees?', message: 'The cost center will be assigned to ALL {{ $employees->total() }} employees matching the filters, not only the ones on this page.', confirm: 'Assign to all {{ $employees->total() }}', variant: 'primary' })
+                .then(ok => { if (ok) { confirmed = true; $el.requestSubmit(); } });
+        }">
         @csrf
         @foreach ($f as $k => $v)@if ($v !== null && $v !== '')<input type="hidden" name="{{ $k }}" value="{{ $v }}">@endif @endforeach
 

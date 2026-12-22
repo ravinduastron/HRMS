@@ -42,8 +42,12 @@
             x-data="{ picked: [], cents: @js($cents), ids: @js($ids),
                 get total() { return this.picked.reduce((s, i) => s + (this.cents[i] || 0), 0); },
                 fmt(c) { const s = String(Math.round(c)).padStart(3, '0'); return s.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + s.slice(-2); },
-                toggleAll(on) { this.picked = on ? [...this.ids] : []; } }"
-            @submit="if (!confirm('Mark ' + picked.length + ' employee(s) as paid? Total ' + fmt(total))) $event.preventDefault()">
+                toggleAll(on) { this.picked = on ? [...this.ids] : []; }, confirmed: false }"
+            @submit="if (!confirmed) {
+                $event.preventDefault();
+                confirmDialog({ title: 'Mark as paid?', message: 'Mark ' + picked.length + ' employee(s) as paid. Total ' + fmt(total) + '.', confirm: 'Mark as paid', variant: 'primary' })
+                    .then(ok => { if (ok) { confirmed = true; $el.requestSubmit(); } });
+            }">
             @csrf
             <input type="hidden" name="period" value="{{ $period->id }}">
 

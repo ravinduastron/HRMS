@@ -97,6 +97,7 @@ class EmployeeController extends Controller
             'employee' => $employee,
             'bankAccounts' => $user->can('bank-accounts.view') ? $employee->bankAccounts()->with(['bank', 'branch'])->orderByDesc('is_active')->orderBy('id')->get() : collect(),
             'banks' => $user->can('bank-accounts.add') ? Bank::with('branches')->orderBy('name')->get() : collect(),
+            'otherEmployments' => $employee->sameNicEmployments(),
             'changes'  => $employee->syncChanges()->with('run')->latest('id')->limit(30)->get(),
             // salary tab (structures are limited to the employee's own scheme)
             'salary' => $salary,

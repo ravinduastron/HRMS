@@ -16,6 +16,7 @@ return [
         'employees.view'     => 'View employees',
         'employees.status'   => 'Activate / deactivate employees',
         'employees.fund'     => 'Set provident fund type (EPF / MSPS)',
+        'employees.tin'      => 'View and edit the employee TIN number (Employment tab)',
         'employees.sync'     => 'Run MiHCM employee sync',
         'employees.sync-log' => 'View sync history',
     ],

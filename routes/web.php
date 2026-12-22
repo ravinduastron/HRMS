@@ -9,6 +9,7 @@ use App\Http\Controllers\BankMasterController;
 use App\Http\Controllers\EmployeeBankAccountController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EmployeeFundController;
+use App\Http\Controllers\EmployeeTinController;
 use App\Http\Controllers\EmployeeSalaryController;
 use App\Http\Controllers\EmployeeSyncController;
 use App\Http\Controllers\HomeController;
@@ -60,6 +61,7 @@ Route::middleware(['auth', EnforceAccountPolicy::class])->group(function () {
         Route::delete('{employee}/bank-accounts/{account}', [EmployeeBankAccountController::class, 'destroy'])->middleware('can:bank-accounts.remove')->name('employees.bank-accounts.destroy');
         Route::get('{employee}/bank-accounts/{account}/reveal', [EmployeeBankAccountController::class, 'reveal'])->middleware('can:bank-accounts.reveal')->name('employees.bank-accounts.reveal');
         Route::patch('{employee}/status', [EmployeeController::class, 'toggle'])->middleware('can:employees.status')->name('employees.status');
+        Route::patch('{employee}/tin', [EmployeeTinController::class, 'update'])->middleware('can:employees.tin')->name('employees.tin');
         Route::patch('{employee}/fund', [EmployeeFundController::class, 'update'])->middleware('can:employees.fund')->name('employees.fund');
 
         // Employee salary (each action adds a new immutable salary version)

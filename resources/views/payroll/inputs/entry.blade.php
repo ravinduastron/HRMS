@@ -387,7 +387,7 @@ $variable = $payComponent?->latestVersion()?->calc_method === 'variable';
                     this.modal.busy = false;
                 },
                 async removeAddition(r) {
-                    if (!window.confirm('Take ' + r.name + ' out of this pay item for this period?')) return;
+                    if (!await window.confirmDialog({ title: 'Remove from this pay item?', message: 'Take ' + r.name + ' out of this pay item for this period?', confirm: 'Remove' })) return;
                     try {
                         const res = await fetch(this.cfg.removeUrl + '/' + r.addId, {
                             method: 'DELETE',
