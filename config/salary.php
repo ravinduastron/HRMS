@@ -2,5 +2,5 @@
 
 return [
     // Salary amounts are hidden again this many seconds after "Show amounts"
-    'reveal_seconds' => 20,
+    'reveal_seconds' => 120,
 ];
