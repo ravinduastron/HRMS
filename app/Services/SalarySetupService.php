@@ -455,7 +455,7 @@ class SalarySetupService
 
         $help = [
             [['Salary set-up for '.$scheme->name, XlsxWriter::STYLE_BOLD]],
-            ['One row per employee who has no salary yet. Choose the Structure (drop-down) and fill the starting amounts on the "Salary setup" sheet, then upload the file under Compensation > Salary setup > Import from Excel. The file is checked first; nothing changes until you confirm.'],
+            ['One row per employee who has no salary yet. Choose the Structure (drop-down) and fill the starting amounts on the "Salary setup" sheet, then upload the file under Employees > Salary setup > Import from Excel. The file is checked first; nothing changes until you confirm.'],
             [''],
             ['A "CODE taxable" column sets the fixed taxable amount of that component (only for components that take one). Left blank it uses the structure\'s default taxable amount, or none.'],
             ['An amount column left blank uses the structure\'s default amount. If the structure has no default for a fixed component, the row is an error until you enter an amount. A variable component may stay blank (its amount is entered later).'],

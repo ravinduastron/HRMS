@@ -339,7 +339,7 @@ class PayRunController extends Controller
         $page = max(1, (int) $request->query('page', 1));
         $entries = new LengthAwarePaginator(array_slice($data['entries'], ($page - 1) * 50, 50), count($data['entries']), 50, $page, ['path' => $request->url(), 'query' => $request->query()]);
 
-        return view('payroll.runs.variance', ['run' => $run->load(['scheme', 'period']), 'entries' => $entries, 'filter' => $filter, 'q' => (string) $request->query('q'), 'excluded' => $data['excluded'], 'sum' => $run->calc_summary]);
+        return view('payroll.runs.variance', ['run' => $run->load(['scheme', 'period']), 'entries' => $entries, 'breakdowns' => $this->register->breakdowns($run, $entries->items()), 'filter' => $filter, 'q' => (string) $request->query('q'), 'excluded' => $data['excluded'], 'sum' => $run->calc_summary]);
     }
 
     /* ------------------------------ internals ------------------------------ */

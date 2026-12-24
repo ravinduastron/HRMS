@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Employee;
 use App\Models\PayRun;
 use App\Models\PayRunEmployee;
+use App\Payroll\Decimal;
+use App\Payroll\PayRunVarianceBreakdown;
 
 /** Loads the calculated results of a run for the register and the variance screen. Employees with errors have no net pay and are left out (and counted). */
 class PayRunRegisterService
@@ -59,6 +61,34 @@ class PayRunRegisterService
         usort($entries, fn ($a, $b) => [$a['kind'] === 'flagged' ? 0 : 1, -abs((float) ($a['v']['pct'] ?? 1e9)), $a['no']] <=> [$b['kind'] === 'flagged' ? 0 : 1, -abs((float) ($b['v']['pct'] ?? 1e9)), $b['no']]);
 
         return ['entries' => $entries, 'excluded' => $excluded];
+    }
+
+    /**
+     * Component breakdown for the given variance entries (one page of them). "recalculated" means the previous run was
+     * calculated again after this one, so its components no longer add up to the previous net shown.
+     *
+     * @return array<int, array{sections: array, net: array, recalculated: bool, missing: bool}> pay run employee id => breakdown
+     */
+    public function breakdowns(PayRun $run, array $entries): array
+    {
+        $rows = PayRunEmployee::where('pay_run_id', $run->id)->whereIn('id', array_column($entries, 'row_id'))->get()->keyBy('id'); // the scheme scope applies
+        $runIds = array_values(array_unique(array_filter(array_map(fn ($e) => $e['v']['run_id'] ?? null, $entries))));
+        // The previous run may belong to another scheme (a transferred employee), as in the calculation
+        $previous = PayRunEmployee::withoutGlobalScopes()->whereIn('pay_run_id', $runIds)->whereIn('employee_id', $rows->pluck('employee_id'))->get()
+            ->keyBy(fn ($r) => $r->pay_run_id.'-'.$r->employee_id);
+
+        $out = [];
+        foreach ($entries as $e) {
+            $row = $rows[$e['row_id']];
+            $v = $e['v'];
+            $was = $v === null ? null : ($previous->get($v['run_id'].'-'.$row->employee_id)?->results);
+            $out[$row->id] = PayRunVarianceBreakdown::build($was, $row->results) + [
+                'missing' => $v !== null && $was === null,
+                'recalculated' => $was !== null && Decimal::cmp((string) $was['net'], (string) $v['net']) !== 0,
+            ];
+        }
+
+        return $out;
     }
 
     private function load(PayRun $run): array

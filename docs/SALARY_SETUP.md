@@ -18,7 +18,7 @@ same pattern (stage, review, apply, audit, encrypted rows) and the same Excel pl
 2. `php artisan migrate`
 3. `php artisan db:seed --class=AccessControlSeeder`   (adds the salary-setup.* permissions to Super Admin)
 4. `php artisan optimize:clear` and `php artisan route:clear`
-5. Give roles the permissions. Compensation > Salary setup.
+5. Give roles the permissions. Employees > Salary setup.
 6. Tests: `php artisan test tests/Unit/Payroll/SalarySetupSheetTest.php`
 
 ## Permissions
@@ -32,7 +32,7 @@ Active, in-payroll employees of the scheme who have NO approved salary version y
 ("use Salary adjustments or the employee's Salary tab"), so this module can never overwrite an existing salary.
 
 ## On screen
-Compensation > Salary setup > New set-up: scheme and effective date > Show employees > choose the structure and a reason, tick employees > Preview.
+Employees > Salary setup > New set-up: scheme and effective date > Show employees > choose the structure and a reason, tick employees > Preview.
 Choosing the structure adds a grid column per component that carries an amount, and a "taxable" column next to components that take a fixed taxable amount.
 * A blank cell keeps the default (structure line default, else the component's default); type a value to replace it.
 * The small box under each column heading with "Set" fills that column for the ticked, shown employees (empty clears it).
