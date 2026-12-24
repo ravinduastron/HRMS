@@ -9,11 +9,11 @@
     $input = 'mt-1.5 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900 focus:outline-2 focus:-outline-offset-1 focus:outline-brand-600';
     $typeColor = ['earning' => 'green', 'non_cash' => 'amber', 'deduction' => 'red', 'employer_contribution' => 'brand', 'info' => 'slate'];
     $lines = $current ? $current->lines->sortBy(fn ($l) => $l->component?->payslip_order ?? 999)->values() : collect();
-    $isFixed = fn ($l) => in_array($l->component?->latestVersion()?->calc_method, ['fixed', 'variable'], true);
+    $isFixed = fn ($l) => in_array($l->component?->latestVersion()?->calc_method, ['fixed'], true);
     $isVariable = fn ($l) => $l->component?->latestVersion()?->calc_method === 'variable';
     $fixedLines = $lines->filter(fn ($l) => $isFixed($l) && $l->component)->values();
     $hasAmounts = $lines->contains(fn ($l) => $isFixed($l) && $l->amount !== null);
-    $methodText = ['formula' => 'Calculated', 'percentage' => 'Calculated', 'input' => 'Entered each period', 'system' => 'From another module'];
+    $methodText = ['formula' => 'Calculated', 'percentage' => 'Calculated', 'input' => 'Entered each period', 'system' => 'From another module', 'variable' => 'Entered each period'];
     $viewUrl = fn ($date, $version = null) => route('employees.show', ['employee' => $employee, 'tab' => 'salary', 'salary_date' => $date, 'salary_version' => $version]);
     $bases = ['monthly' => 'Monthly', 'daily' => 'Daily', 'hourly' => 'Hourly'];
     $basisText = ['monthly' => 'per month', 'daily' => 'per day', 'hourly' => 'per hour'];
